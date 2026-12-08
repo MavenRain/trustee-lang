@@ -16,12 +16,13 @@ typedef struct {
   uint64_t limb[4];
 } U256;
 
-/* Each operation returns 1, or 0 for a trap. OUT can be A or B. */
-int u256_add(U256 *out, const U256 *a, const U256 *b); /* traps on an overflow */
-int u256_sub(U256 *out, const U256 *a, const U256 *b); /* stops at 0, no trap */
-int u256_mul(U256 *out, const U256 *a, const U256 *b); /* traps on an overflow */
-int u256_div(U256 *out, const U256 *a, const U256 *b); /* floors, traps on 0 */
-int u256_min(U256 *out, const U256 *a, const U256 *b); /* no trap */
+/* Each operation returns 1, or 0 on an overflow or a zero divisor. OUT can
+   be A or B. */
+int u256_add(U256 *out, const U256 *a, const U256 *b); /* 0 on an overflow */
+int u256_sub(U256 *out, const U256 *a, const U256 *b); /* stops at 0, always 1 */
+int u256_mul(U256 *out, const U256 *a, const U256 *b); /* 0 on an overflow */
+int u256_div(U256 *out, const U256 *a, const U256 *b); /* floors, 0 on a zero divisor */
+int u256_min(U256 *out, const U256 *a, const U256 *b); /* always 1 */
 /* -1, 0 or 1. */
 int u256_cmp(const U256 *a, const U256 *b);
 void u256_from_u64(U256 *out, uint64_t n);

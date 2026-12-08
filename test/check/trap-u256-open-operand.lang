@@ -1,0 +1,2 @@
+-- REFUSE_TRAP: fits needs two U256 literals; an open operand takes u256AddFits.
+def f : U256 -> U256 := fun (x : U256) => u256Add x 1u fits

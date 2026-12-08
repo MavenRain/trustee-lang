@@ -1,0 +1,70 @@
+-- The fits evidence (S2): natAdd a b w and natMul a b w give a Nat. The
+-- evidence w has the type AddFits a b or MulFits a b. `fits` is the evidence
+-- of two literals that fit. addFits a b and mulFits a b give the evidence of
+-- open operands as an Option: none when the result does not fit.
+def addEdge : Nat := natAdd 18446744073709551614 1 fits
+def mulEdge : Nat := natMul 4294967295 4294967297 fits
+def inAdd : Fin (natAdd 2 3 fits) := 4
+def inMul : Fin (natMul 3 4 fits) := 11
+def mulZero : Nat := natMul 0 18446744073709551615 fits
+def evidence : MulFits 2 3 := fits
+def openEvidence : AddFits 1 2 -> Nat := fun (w : AddFits 1 2) => natAdd 1 2 w
+def addSome : Path (Option (AddFits 18446744073709551614 1)) (addFits 18446744073709551614 1) (some fits) := refl
+def addNone : Path (Option (AddFits 18446744073709551615 1)) (addFits 18446744073709551615 1) none := refl
+def mulSome : Path (Option (MulFits 4294967295 4294967297)) (mulFits 4294967295 4294967297) (some fits) := refl
+def mulNone : Path (Option (MulFits 4294967296 4294967296)) (mulFits 4294967296 4294967296) none := refl
+def addPath : Path Nat (natAdd 18446744073709551614 1 fits) 18446744073709551615 := refl
+def mulPath : Path Nat (natMul 4294967295 4294967297 fits) 18446744073709551615 := refl
+-- Entries with a Nat result: the Wasm module and `langc eval` must agree.
+def addOr : (a : Nat) -> (b : Nat) -> Nat := fun (a : Nat) (b : Nat) => option 7 (fun (w : AddFits a b) => natAdd a b w) (addFits a b)
+def mulOr : (a : Nat) -> (b : Nat) -> Nat := fun (a : Nat) (b : Nat) => option 7 (fun (w : MulFits a b) => natMul a b w) (mulFits a b)
+def addSeen : (a : Nat) -> (b : Nat) -> Nat := fun (a : Nat) (b : Nat) => option 0 (fun (w : AddFits a b) => 1) (addFits a b)
+def mulSeen : (a : Nat) -> (b : Nat) -> Nat := fun (a : Nat) (b : Nat) => option 0 (fun (w : MulFits a b) => 1) (mulFits a b)
+def addBind : (a : Nat) -> (b : Nat) -> Nat := fun (a : Nat) (b : Nat) => option 7 (fun (n : Nat) => n) (bind (addFits a b) (fun (w : AddFits a b) => some (natAdd a b w)))
+def mulBind : (a : Nat) -> (b : Nat) -> Nat := fun (a : Nat) (b : Nat) => option 7 (fun (n : Nat) => n) (bind (mulFits a b) (fun (w : MulFits a b) => some (natMul a b w)))
+-- Entries with an Option result: `langc eval` only.
+def addOpt : (a : Nat) -> (b : Nat) -> Option Nat := fun (a : Nat) (b : Nat) => bind (addFits a b) (fun (w : AddFits a b) => some (natAdd a b w))
+def mulOpt : (a : Nat) -> (b : Nat) -> Option Nat := fun (a : Nat) (b : Nat) => bind (mulFits a b) (fun (w : MulFits a b) => some (natMul a b w))
+-- Rule D-9: a history field takes natAdd (F t) e w with the evidence of addFits.
+state State := makeState history (earned : Nat)
+def init : State := makeState 0
+def bump : State -> Option State := fun (s : State) => bind (addFits (earned s) 1) (fun (w : AddFits (earned s) 1) => some (makeState (natAdd (earned s) 1 w)))
+
+-- U256 fits evidence and NonZero U256 (S2).
+def uMax : U256 := 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffu
+def uMaxMinus1 : U256 := 0xfffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffeu
+def uTwo128 : U256 := 0x100000000000000000000000000000000u
+def uMax128 : U256 := 0xffffffffffffffffffffffffffffffffu
+def uAddEdge : U256 := u256Add uMaxMinus1 1u fits
+def uMulEdge : U256 := u256Mul uMax128 uTwo128 fits
+def uMulZero : U256 := u256Mul 0u uMax fits
+def uDivLit : U256 := u256Div 21u 4u
+def uAddSome : Path (Option (U256AddFits uMaxMinus1 1u)) (u256AddFits uMaxMinus1 1u) (some fits) := refl
+def uAddNone : Path (Option (U256AddFits uMax 1u)) (u256AddFits uMax 1u) none := refl
+def uMulSome : Path (Option (U256MulFits uMax128 uTwo128)) (u256MulFits uMax128 uTwo128) (some fits) := refl
+def uMulNone : Path (Option (U256MulFits uTwo128 uTwo128)) (u256MulFits uTwo128 uTwo128) none := refl
+def uAddPath : Path U256 (u256Add uMaxMinus1 1u fits) uMax := refl
+def uDivPath : Path U256 (u256Div 21u 4u) 5u := refl
+def uAddOr : (a b : U256) -> U256 := fun (a b : U256) => option 7u (fun (w : U256AddFits a b) => u256Add a b w) (u256AddFits a b)
+def uMulOr : (a b : U256) -> U256 := fun (a b : U256) => option 7u (fun (w : U256MulFits a b) => u256Mul a b w) (u256MulFits a b)
+def uDivOr : (a b : U256) -> U256 := fun (a b : U256) => option 7u (fun (d : NonZero U256) => u256Div a d) (nonZero b)
+def uAddOpt : (a b : U256) -> Option U256 := fun (a b : U256) => bind (u256AddFits a b) (fun (w : U256AddFits a b) => some (u256Add a b w))
+def uMulOpt : (a b : U256) -> Option U256 := fun (a b : U256) => bind (u256MulFits a b) (fun (w : U256MulFits a b) => some (u256Mul a b w))
+def uDivOpt : (a b : U256) -> Option U256 := fun (a b : U256) => map (fun (d : NonZero U256) => u256Div a d) (nonZero b)
+def uNzVal : (a : U256) -> Option U256 := fun (a : U256) => map (fun (d : NonZero U256) => nonZeroValue d) (nonZero a)
+def uAddOrOk : U256 := uAddOr uMaxMinus1 1u
+def uAddOrOver : U256 := uAddOr uMax 1u
+def uMulOrOk : U256 := uMulOr uMax128 uTwo128
+def uMulOrOver : U256 := uMulOr uTwo128 uTwo128
+def uDivOrOk : U256 := uDivOr 21u 4u
+def uDivOrZero : U256 := uDivOr 21u 0u
+def uAddOptOk : Option U256 := uAddOpt uMaxMinus1 1u
+def uAddOptOver : Option U256 := uAddOpt uMax 1u
+def uMulOptOk : Option U256 := uMulOpt uMax128 uTwo128
+def uMulOptOver : Option U256 := uMulOpt uTwo128 uTwo128
+def uDivOptOk : Option U256 := uDivOpt 21u 4u
+def uDivOptZero : Option U256 := uDivOpt 21u 0u
+def uNzValOk : Option U256 := uNzVal 9u
+def uNzValZero : Option U256 := uNzVal 0u
+def uAddNatOk : Nat -> Option Flag := fun (n : Nat) => map (fun (v : U256) => u256Eq v uMax) (uAddOpt uMaxMinus1 (toU256 n))
+def uDivNatOk : Nat -> Option Flag := fun (n : Nat) => map (fun (v : U256) => u256Eq v 5u) (uDivOpt 21u (toU256 n))

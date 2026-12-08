@@ -1,2 +1,2 @@
 def price : Nat := 1200
-def wrong : Eq Nat (natAdd price 1) price := refl
+def wrong : Path (Option Nat) (some (natAdd price 1 fits)) (some price) := refl

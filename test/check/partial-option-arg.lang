@@ -1,0 +1,2 @@
+-- REFUSE_PARTIAL (S3): natAdd wants evidence of type AddFits x 1, addFits gives an Option.
+def f : Nat -> Nat := fun (x : Nat) => natAdd x 1 (addFits x 1)

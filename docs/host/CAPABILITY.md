@@ -23,7 +23,7 @@ Date: 2026-10-07. Machine: macOS, AArch64.
 
 ## K4 result (slice K4d)
 
-- K4 uses the escrowc path. `test/evm.sh` runs 6 chains of `evm run --prestate ... --dump` (43 steps). `test/diff.sh` runs the CALL failure table (10 rows) and 5 call scripts on the mock ERC-20 at the token address. The gate uses no t8n, no statetest and no anvil.
+- K4 uses the escrowc path. `test/evm.sh` runs 7 chains of `evm run --prestate ... --dump` (75 steps since slice S2; 43 steps in 6 chains at the K4d measurement). `test/diff.sh` runs the CALL failure table (10 rows) and 5 call scripts on the mock ERC-20 at the token address. The gate uses no t8n, no statetest and no anvil.
 - Each pay and each pull is one CALL to the token (C-K4d-6). Pay is `transfer(payTo, payAmount)`. Pull is `transferFrom(pullFrom, pullTo, pullAmount)`. The contract is the sender.
 - Each CALL forwards all gas (`GAS`) and 0 wei (C-K4d-7). There is no gas cap.
 - The CALL must succeed. Its return data must either be 32 bytes equal to the word 1, or be empty with code at the token (`EXTCODESIZE`). If either check fails, the step does a REVERT with empty data (C-K4-14).
@@ -40,6 +40,8 @@ Measured on 2026-10-10 at LT 382e224 with geth `evm` 1.14.12: each step of `test
 | `test/run/events.script` | `examples/events.lang` | 24355, 7255 |
 | `test/run/lists.script` | `examples/lists.lang` | 2399, 2342, 2378, 44415, 4638, 71653, 9158, 9435, 27315, 11418, 11778, 16381, 16466, 11418, 2409 |
 | `test/same-state.script` | `test/same-state.lang` | 3542, 23597, 3542, 6497, 3542 |
+
+Slice S2 (2026-12-08) changed the chains after this measurement. `test/run/residuals.script` has 8 steps (S2 removed one step with the `crash` entry). `test/fits-evm.script` on `test/fits-evm.lang` is chain 7 and has 33 steps. The S2 lowering changed the arithmetic code, and the gas of the S2 code is not measured: the gas values in this section are for the 2026-10-10 code only.
 
 `test/diff.sh` runs `examples/contract.lang` with the mock:
 

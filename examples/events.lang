@@ -10,7 +10,8 @@ def init : State := makeState 0u
 -- Entry: add the amount to the total, and emit both events.
 def deposit : (env : Env) -> (s : State) -> (amount : U256) -> Option (Prod State (List Out)) :=
   fun (env : Env) (s : State) (amount : U256) =>
-    some (pair (makeState (u256Add (deposited s) amount)) (cons Opened (cons (Paid (caller env) amount) nil)))
+    bind (u256AddFits (deposited s) amount) (fun (w : U256AddFits (deposited s) amount) =>
+      some (pair (makeState (u256Add (deposited s) amount w)) (cons Opened (cons (Paid (caller env) amount) nil))))
 
 -- Event values.
 def eOpened : Out := Opened

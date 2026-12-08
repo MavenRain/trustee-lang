@@ -1,0 +1,2 @@
+-- TYPE_INFER: fits needs a declared type AddFits a b or MulFits a b.
+def a : Nat := fits

@@ -166,12 +166,12 @@ static int emit_binary(Emit *e, const IrExpr *x) {
   static const Op add_trap[] = {EVM_OP_DUP1, EVM_OP_SWAP2, EVM_OP_ADD, EVM_OP_DUP1,
                                 EVM_OP_SWAP2, EVM_OP_SWAP1, EVM_OP_LT};
   Asm *a = e->a;
-  if (x->op == IR_OP_DIV) {
+  if (x->op == IR_OP_DIV || x->op == IR_OP_MOD) {
     if (!emit_expr(e, x->right)) return 0;
     emit_ops(a, (const Op[]){EVM_OP_DUP1, EVM_OP_ISZERO}, 2);
     asm_jump_if(a, e->trap);
     if (!emit_expr(e, x->left)) return 0;
-    asm_op(a, EVM_OP_DIV);
+    asm_op(a, x->op == IR_OP_DIV ? EVM_OP_DIV : EVM_OP_MOD);
     return 1;
   }
   if (!emit_operands(e, x)) return 0;
@@ -224,7 +224,8 @@ static int emit_binary(Emit *e, const IrExpr *x) {
     asm_push(a, e->scratch);
     asm_op(a, EVM_OP_SHA3);
     return 1;
-  case IR_OP_DIV: return 0;
+  case IR_OP_DIV:
+  case IR_OP_MOD: return 0;
   }
   return 0;
 }

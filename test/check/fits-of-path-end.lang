@@ -1,0 +1,2 @@
+-- PATH_END: addFits 1 2 is some fits, not none (the evaluator, control of the edge rows).
+def e : Path (Option (AddFits 1 2)) (addFits 1 2) none := refl

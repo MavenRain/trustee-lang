@@ -4,4 +4,4 @@ def init : State := makeState 0
 
 def bump : (env : Env) -> (s : State) -> (n : Nat) -> Option (Prod State (List Out)) :=
   fun (env : Env) (s : State) (n : Nat) =>
-    some (pair (makeState (fold (fun (acc : Nat) => natAdd acc 1) (count s) n)) nil)
+    some (pair (makeState (fold (fun (acc : Nat) => option acc (fun (w : AddFits acc 1) => natAdd acc 1 w) (addFits acc 1)) (count s) n)) nil)

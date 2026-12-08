@@ -1,0 +1,2 @@
+-- TYPE_INFER: fits where no type is wanted (the second part of a pair that has no declared type).
+def a : Nat := first (pair 5 fits)

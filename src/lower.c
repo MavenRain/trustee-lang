@@ -152,7 +152,7 @@ static int lower_state(Machine *m, const CtorInfo *ci, const Value *state, Pairs
   for (uint32_t i = 0; i < ci->field_count; i++)
     if (!lower_field(p, i, form_of(field_type(m, ci, i)), state->args[i]))
       return diag_fail(m->diag, "REFUSE_LOWER", ci->fields[i].name,
-                       "the init value of the field is not a closed value (a trap)");
+                       "the init value of the field is not a closed value");
   return 1;
 }
 
@@ -230,12 +230,13 @@ static int residualize(Machine *m, uint32_t env, uint32_t out, uint32_t i, Resid
   return v == NULL ? -1 : role;
 }
 
-/* The lowering of the residuals to IR (slice K4b1, C-K4-2, C-K4b-7). An
-   entry body is a tree of flagIf over none, a trap or some (pair STATE OUT).
-   STATE gives one SSTORE for each field that is not its own old value, after
-   the values are in locals (thus a store does not change a later load). OUT
-   has no external effects until K4c (C-K4b-5), but its words are strict so
-   that a trap still reverts the call. Other residuals give REFUSE_LOWER. */
+/* The lowering of the residuals to IR (slice K4b1, C-K4-2, S1-9). An
+   entry body is a tree of flagIf and Option combinators (bind, map, option,
+   addFits, mulFits, u256AddFits, u256MulFits, nonZero) over none or
+   some (pair STATE OUT). STATE gives one SSTORE for each field that is not
+   its own old value, after the values are in locals (thus a store does not
+   change a later load). OUT forces its field words before any store, then
+   emits LOG and CALL after the stores. Other residuals give REFUSE_LOWER. */
 typedef struct {
   const IrStmt **items;
   size_t count;
@@ -336,20 +337,30 @@ static int field_of(const Value *v, uint32_t level, uint32_t *field) {
   return 1;
 }
 
+/* S4 R31: a point constructor is a family value as before. A path
+   constructor residual (an interval argument that is not an end) and a
+   formal hcomp at a HIT (VAL_OP, not VAL_STUCK) are not words. */
 static const char *value_name(const Low *l, const Value *v) {
   if (v == NULL) return "no value";
   switch (v->kind) {
     case VAL_OP:
-    case VAL_STUCK: return op_name(l->m, v->op, v->inst, v->field);
+    case VAL_STUCK:
+      if (v->op == OP_CTOR && v->inst < l->m->ctor_count && l->m->ctors[v->inst].interval_count > 0u)
+        return "a path constructor";
+      if (v->kind == VAL_OP && v->op == OP_HCOMP) return "a formal hcomp";
+      return op_name(l->m, v->op, v->inst, v->field);
     case VAL_LAM: return "a closure";
     case VAL_UNIV: return "a universe";
     case VAL_PI: return "a Pi type";
     case VAL_SIGMA: return "a Sigma type";
     case VAL_APP: return "an application of a variable (recursion that is not a List fold)";
     case VAL_VAR: return "the Env or the state as one value";
+    case VAL_PLAM:
+    case VAL_PAPP: return "a path";
+    case VAL_IVAL: return "an interval";
+    case VAL_PATHP: return "a path type";
     case VAL_NAT:
-    case VAL_WORD:
-    case VAL_TRAP: return "a word";
+    case VAL_WORD: return "a word";
   }
   return "an unknown value";
 }
@@ -358,15 +369,18 @@ static int refuse(Low *l, const Value *v, const char *where) {
   return diag_fail(l->m->diag, "REFUSE_LOWER", l->entry, "K4c does not lower %s %s", value_name(l, v), where);
 }
 
+/* S1-9 / Q-S2-3: 3-argument arithmetic ops erase their Fits proof argument
+   (args[2]). The checked IR ops stay as dead-by-proof defense until S4. */
 static const struct {
   Op op;
   IrOp ir;
+  uint32_t argc;
 } BINARY_OPS[] = {
-    {OP_NAT_ADD, IR_OP_ADD64},     {OP_NAT_SUB, IR_OP_SUB},     {OP_NAT_MUL, IR_OP_MUL64},
-    {OP_NAT_EQ, IR_OP_EQ},         {OP_NAT_LE, IR_OP_LE},       {OP_U256_ADD, IR_OP_ADD_TRAP},
-    {OP_U256_SUB, IR_OP_SUB},      {OP_U256_MUL, IR_OP_MUL_TRAP}, {OP_U256_DIV, IR_OP_DIV},
-    {OP_U256_LE, IR_OP_LE},        {OP_U256_EQ, IR_OP_EQ},      {OP_U256_MIN, IR_OP_MIN},
-    {OP_ADDR_EQ, IR_OP_EQ},
+    {OP_NAT_ADD, IR_OP_ADD64, 3},      {OP_NAT_SUB, IR_OP_SUB, 2},      {OP_NAT_MUL, IR_OP_MUL64, 3},
+    {OP_NAT_DIV, IR_OP_DIV, 2},        {OP_NAT_MOD, IR_OP_MOD, 2},      {OP_NAT_EQ, IR_OP_EQ, 2},
+    {OP_NAT_LE, IR_OP_LE, 2},          {OP_U256_ADD, IR_OP_ADD_TRAP, 3}, {OP_U256_SUB, IR_OP_SUB, 2},
+    {OP_U256_MUL, IR_OP_MUL_TRAP, 3},  {OP_U256_DIV, IR_OP_DIV, 2},     {OP_U256_LE, IR_OP_LE, 2},
+    {OP_U256_EQ, IR_OP_EQ, 2},         {OP_U256_MIN, IR_OP_MIN, 2},     {OP_ADDR_EQ, IR_OP_EQ, 2},
 };
 
 static int form_at(Low *l, uint32_t field) {
@@ -412,35 +426,186 @@ static const IrExpr *lower_if_value(Low *l, Stmts *b, const Value *v) {
   return push(l, b, s) ? ir_local(l, local) : NULL;
 }
 
-/* The eager IR cannot carry a trapped accumulator into the next iteration.
-   It is sound when no computation can trap, or when F cannot discard a trap. */
-static int expr_may_trap(const IrExpr *e) {
-  if (e == NULL) return 0;
-  if (e->kind == IR_EXPR_BINARY && (e->op == IR_OP_DIV || e->op == IR_OP_ADD64 || e->op == IR_OP_MUL64 ||
-      e->op == IR_OP_ADD_TRAP || e->op == IR_OP_MUL_TRAP)) return 1;
-  return expr_may_trap(e->left) || expr_may_trap(e->right);
-}
-
-static int block_may_trap(IrBlock b) {
-  for (size_t i = 0; i < b.count; i++) {
-    const IrStmt *s = b.items[i];
-    if (s->kind == IR_STMT_TRAP || expr_may_trap(s->expr) || expr_may_trap(s->value) ||
-        block_may_trap(s->body) || block_may_trap(s->otherwise)) return 1;
+/* Emit an IF on COND into B, and a matching IF into FX when FX is non-NULL
+   and either branch has effects (saving a non-local COND into a local before
+   state stores, C-K4d-2). */
+static int emit_if(Low *l, Stmts *b, Stmts *fx, const IrExpr *cond,
+                   const Stmts *yes, const Stmts *no,
+                   const Stmts *fx_yes, const Stmts *fx_no) {
+  int effects = fx != NULL && (fx_yes->count + fx_no->count > 0);
+  if (cond == NULL) return 0;
+  if (effects && cond->kind != IR_EXPR_LOCAL) cond = ir_set(l, b, cond);
+  IrStmt *s = cond != NULL ? new_stmt(l, IR_STMT_IF) : NULL;
+  IrStmt *t = s != NULL && effects ? new_stmt(l, IR_STMT_IF) : NULL;
+  if (s == NULL || (effects && t == NULL)) return 0;
+  s->expr = cond;
+  s->body = block_of(yes);
+  s->otherwise = block_of(no);
+  if (t != NULL) {
+    t->expr = cond;
+    t->body = block_of(fx_yes);
+    t->otherwise = block_of(fx_no);
   }
-  return 0;
+  return push(l, b, s) && (t == NULL || push(l, fx, t));
 }
 
-/* A symbolic application to a trap proves strictness only on every path. */
-static int must_trap(const Value *v) {
-  if (v == NULL) return 0;
-  if (v->kind == VAL_TRAP) return 1;
-  return is_op(v, OP_FLAG_IF) && v->argc == 3 &&
-    (must_trap(v->args[0]) || (must_trap(v->args[1]) && must_trap(v->args[2])));
+static const IrExpr *ir_u256_max(Low *l) {
+  IrExpr *e = new_expr(l, IR_EXPR_WORD);
+  unsigned char *w = e != NULL ? low_alloc(l, sizeof(Word)) : NULL;
+  if (w == NULL) return NULL;
+  memset(w, 0xff, sizeof(Word));
+  e->word = w;
+  return e;
+}
+
+typedef struct OptCont OptCont;
+struct OptCont {
+  int (*on_none)(Low *l, Stmts *b, Stmts *fx, const OptCont *k);
+  int (*on_some)(Low *l, Stmts *b, Stmts *fx, const Value *payload, const OptCont *k);
+  const Value *arg0;
+  const Value *arg1;
+  uint32_t local;
+  const OptCont *next;
+  const char *where;
+};
+
+static int lower_option(Low *l, Stmts *b, Stmts *fx, const Value *opt, const OptCont *k);
+
+static int opt_bind_none(Low *l, Stmts *b, Stmts *fx, const OptCont *k) {
+  return k->next->on_none(l, b, fx, k->next);
+}
+
+static int opt_bind_some(Low *l, Stmts *b, Stmts *fx, const Value *payload, const OptCont *k) {
+  l->m->fuel = EVAL_FUEL_STEPS;
+  const Value *next = apply_value(l->m, k->arg0, payload);
+  return next != NULL && lower_option(l, b, fx, next, k->next);
+}
+
+static int opt_map_some(Low *l, Stmts *b, Stmts *fx, const Value *payload, const OptCont *k) {
+  l->m->fuel = EVAL_FUEL_STEPS;
+  const Value *mapped = apply_value(l->m, k->arg0, payload);
+  return mapped != NULL && k->next->on_some(l, b, fx, mapped, k->next);
+}
+
+static int opt_elim_none(Low *l, Stmts *b, Stmts *fx, const OptCont *k) {
+  return lower_option(l, b, fx, k->arg0, k->next);
+}
+
+static int opt_elim_some(Low *l, Stmts *b, Stmts *fx, const Value *payload, const OptCont *k) {
+  l->m->fuel = EVAL_FUEL_STEPS;
+  const Value *next = apply_value(l->m, k->arg1, payload);
+  return next != NULL && lower_option(l, b, fx, next, k->next);
+}
+
+/* Lower an Option value OPT by passing its none and some branches into K.
+   Handles closed none/some, flagIf, addFits/mulFits, u256AddFits/u256MulFits,
+   nonZero, and Option bind/map/option combinators (S1-9, Q-S2-3). */
+static int lower_option(Low *l, Stmts *b, Stmts *fx, const Value *opt, const OptCont *k) {
+  if (opt == NULL) return 0;
+  if (is_op(opt, OP_NONE)) return k->on_none(l, b, fx, k);
+  if (is_op(opt, OP_SOME) && opt->argc >= 1)
+    return k->on_some(l, b, fx, opt->args[opt->argc - 1], k);
+  if (is_op(opt, OP_FLAG_IF) && opt->argc == 3) {
+    const IrExpr *cond = lower_expr(l, b, opt->args[0]);
+    Stmts yes = {NULL, 0, 0}, no = {NULL, 0, 0};
+    Stmts fx_yes = {NULL, 0, 0}, fx_no = {NULL, 0, 0};
+    if (cond == NULL || !lower_option(l, &yes, fx != NULL ? &fx_yes : NULL, opt->args[1], k)
+        || !lower_option(l, &no, fx != NULL ? &fx_no : NULL, opt->args[2], k))
+      return 0;
+    return emit_if(l, b, fx, cond, &yes, &no, &fx_yes, &fx_no);
+  }
+  if ((is_op(opt, OP_ADD_FITS_OF) || is_op(opt, OP_MUL_FITS_OF)) && opt->argc == 2) {
+    const IrExpr *x = lower_expr(l, b, opt->args[0]);
+    const IrExpr *y = x != NULL ? lower_expr(l, b, opt->args[1]) : NULL;
+    const IrExpr *over = ir_binary(l, opt->op == OP_ADD_FITS_OF ? IR_OP_ADD_CARRY : IR_OP_MUL_CARRY, x, y);
+    const Value *fits = over != NULL ? val_make(l->m, OP_FITS, 0, 0, NULL, NULL, NULL) : NULL;
+    Stmts no = {NULL, 0, 0}, yes = {NULL, 0, 0};
+    Stmts fx_no = {NULL, 0, 0}, fx_yes = {NULL, 0, 0};
+    if (fits == NULL || !k->on_none(l, &no, fx != NULL ? &fx_no : NULL, k)
+        || !k->on_some(l, &yes, fx != NULL ? &fx_yes : NULL, fits, k))
+      return 0;
+    return emit_if(l, b, fx, over, &no, &yes, &fx_no, &fx_yes);
+  }
+  if (is_op(opt, OP_U256_ADD_FITS_OF) && opt->argc == 2) {
+    const IrExpr *x = ir_set(l, b, lower_expr(l, b, opt->args[0]));
+    const IrExpr *y = x != NULL ? lower_expr(l, b, opt->args[1]) : NULL;
+    const IrExpr *over = ir_binary(l, IR_OP_LT, ir_binary(l, IR_OP_WORD_ADD, x, y), x);
+    const Value *fits = over != NULL ? val_make(l->m, OP_FITS, 0, 0, NULL, NULL, NULL) : NULL;
+    Stmts no = {NULL, 0, 0}, yes = {NULL, 0, 0};
+    Stmts fx_no = {NULL, 0, 0}, fx_yes = {NULL, 0, 0};
+    if (fits == NULL || !k->on_none(l, &no, fx != NULL ? &fx_no : NULL, k)
+        || !k->on_some(l, &yes, fx != NULL ? &fx_yes : NULL, fits, k))
+      return 0;
+    return emit_if(l, b, fx, over, &no, &yes, &fx_no, &fx_yes);
+  }
+  if (is_op(opt, OP_U256_MUL_FITS_OF) && opt->argc == 2) {
+    const IrExpr *x = ir_set(l, b, lower_expr(l, b, opt->args[0]));
+    const IrExpr *y = x != NULL ? ir_set(l, b, lower_expr(l, b, opt->args[1])) : NULL;
+    const IrExpr *max = y != NULL ? ir_u256_max(l) : NULL;
+    uint32_t ok_loc = l->locals++;
+    Stmts nz = {NULL, 0, 0}, z = {NULL, 0, 0};
+    Stmts yes = {NULL, 0, 0}, no = {NULL, 0, 0};
+    Stmts fx_yes = {NULL, 0, 0}, fx_no = {NULL, 0, 0};
+    if (max == NULL
+        || !push_set(l, &nz, ok_loc, ir_binary(l, IR_OP_LE, y, ir_binary(l, IR_OP_DIV, max, x)))
+        || !push_set(l, &z, ok_loc, ir_const(l, 1))
+        || !emit_if(l, b, NULL, x, &nz, &z, NULL, NULL))
+      return 0;
+    const Value *fits = val_make(l->m, OP_FITS, 0, 0, NULL, NULL, NULL);
+    if (fits == NULL || !k->on_some(l, &yes, fx != NULL ? &fx_yes : NULL, fits, k)
+        || !k->on_none(l, &no, fx != NULL ? &fx_no : NULL, k))
+      return 0;
+    return emit_if(l, b, fx, ir_local(l, ok_loc), &yes, &no, &fx_yes, &fx_no);
+  }
+  if (is_op(opt, OP_NONZERO_OF) && opt->argc == 1) {
+    uint32_t loc = l->locals++;
+    if (!push_set(l, b, loc, lower_expr(l, b, opt->args[0]))) return 0;
+    const Value *nv = val_var(l->m, loc + 2u);
+    Stmts yes = {NULL, 0, 0}, no = {NULL, 0, 0};
+    Stmts fx_yes = {NULL, 0, 0}, fx_no = {NULL, 0, 0};
+    if (nv == NULL || !k->on_some(l, &yes, fx != NULL ? &fx_yes : NULL, nv, k)
+        || !k->on_none(l, &no, fx != NULL ? &fx_no : NULL, k))
+      return 0;
+    return emit_if(l, b, fx, ir_local(l, loc), &yes, &no, &fx_yes, &fx_no);
+  }
+  if (is_op(opt, OP_BIND) && opt->inst == CARRIER_OPTION && opt->argc == 2) {
+    OptCont inner = {opt_bind_none, opt_bind_some, opt->args[1], NULL, 0, k, k->where};
+    return lower_option(l, b, fx, opt->args[0], &inner);
+  }
+  if (is_op(opt, OP_MAP) && opt->inst == CARRIER_OPTION && opt->argc == 2) {
+    OptCont inner = {opt_bind_none, opt_map_some, opt->args[0], NULL, 0, k, k->where};
+    return lower_option(l, b, fx, opt->args[1], &inner);
+  }
+  if (is_op(opt, OP_OPTION_ELIM) && opt->argc == 3) {
+    OptCont inner = {opt_elim_none, opt_elim_some, opt->args[0], opt->args[1], 0, k, k->where};
+    return lower_option(l, b, fx, opt->args[2], &inner);
+  }
+  return refuse(l, opt, k->where);
+}
+
+static int opt_expr_none(Low *l, Stmts *b, Stmts *fx, const OptCont *k) {
+  (void)fx;
+  return push_set(l, b, k->local, lower_expr(l, b, k->arg0));
+}
+
+static int opt_expr_some(Low *l, Stmts *b, Stmts *fx, const Value *payload, const OptCont *k) {
+  (void)fx;
+  l->m->fuel = EVAL_FUEL_STEPS;
+  const Value *body = apply_value(l->m, k->arg1, payload);
+  return body != NULL && push_set(l, b, k->local, lower_expr(l, b, body));
+}
+
+/* option at a word position: branch on the Option into one result local. */
+static const IrExpr *lower_option_value(Low *l, Stmts *b, const Value *v) {
+  uint32_t local = l->locals++;
+  OptCont k = {opt_expr_none, opt_expr_some, v->args[0], v->args[1], local, NULL, "at a word position"};
+  return lower_option(l, b, NULL, v->args[2], &k) ? ir_local(l, local) : NULL;
 }
 
 /* fold F Z over the List FIELD. Element j of n is at BASE + (n-1-j) (C-c9-1),
    thus the scan k = 0 to n-1 gives the right fold: acc := F (word at BASE + k)
-   acc. The step is F applied to the levels of the locals X and ACC (F-c12-1). */
+   acc. The step is F applied to the levels of the locals X and ACC (F-c12-1).
+   No value can trap (S1-9), so eager evaluation of Z and F is sound. */
 static const IrExpr *lower_fold(Low *l, Stmts *b, const Value *v, uint32_t field) {
   Stmts init = {NULL, 0, 0}, body = {NULL, 0, 0};
   const IrExpr *base = list_base(l, field);
@@ -453,14 +618,6 @@ static const IrExpr *lower_fold(Low *l, Stmts *b, const Value *v, uint32_t field
   const Value *fx = apply_value(l->m, v->args[0], val_var(l->m, x + 2u));
   const Value *step = fx != NULL ? apply_value(l->m, fx, val_var(l->m, acc + 2u)) : NULL;
   if (!push_set(l, &body, acc, lower_expr(l, &body, step))) return NULL;
-  if (block_may_trap(block_of(&init)) || block_may_trap(block_of(&body))) {
-    static const Value trapped = {.kind = VAL_TRAP};
-    l->m->fuel = EVAL_FUEL_STEPS;
-    const Value *strict = apply_value(l->m, fx, &trapped);
-    if (strict == NULL) return NULL;
-    if (!must_trap(strict))
-      return refuse(l, v, "(a fold that can discard a trapped accumulator)"), NULL;
-  }
   if (!push_set(l, &body, k, ir_binary(l, IR_OP_ADD64, ir_local(l, k), ir_const(l, 1)))) return NULL;
   for (size_t i = 0; i < init.count; i++)
     if (!push(l, b, init.items[i])) return NULL;
@@ -474,9 +631,9 @@ static const IrExpr *lower_fold(Low *l, Stmts *b, const Value *v, uint32_t field
 
 static const IrExpr *lower_expr(Low *l, Stmts *b, const Value *v) {
   uint32_t f;
-  if (v != NULL && v->kind == VAL_TRAP) return push(l, b, new_stmt(l, IR_STMT_TRAP)) ? ir_const(l, 0) : NULL;
   if (v != NULL && v->kind == VAL_NAT) return ir_const(l, v->nat);
   if (val_is(v, OP_FLAG_YES) || val_is(v, OP_FLAG_NO)) return ir_const(l, (uint64_t)val_is(v, OP_FLAG_YES));
+  if (val_is(v, OP_FITS)) return ir_const(l, 0);
   if (v != NULL && v->kind == VAL_WORD) {
     IrExpr *e = new_expr(l, IR_EXPR_WORD);
     unsigned char *w = e != NULL ? low_alloc(l, sizeof(Word)) : NULL;
@@ -492,16 +649,17 @@ static const IrExpr *lower_expr(Low *l, Stmts *b, const Value *v) {
     if (e != NULL) e->field = strcmp(name, "now") == 0 ? IR_ENV_NOW : IR_ENV_CALLER;
     return e != NULL ? e : (refuse(l, v, "(an Env field that is not now or caller)"), NULL);
   }
-  if (is_op(v, OP_TO_U256) && v->argc == 1) return lower_expr(l, b, v->args[0]);
+  if ((is_op(v, OP_TO_U256) || is_op(v, OP_NONZERO_VALUE)) && v->argc == 1) return lower_expr(l, b, v->args[0]);
   if (is_op(v, OP_KMAP_GET) && v->argc == 3 && field_of(v->args[1], 1u, &f) && form_at(l, f) == FORM_MAP) {
     const IrExpr *key = lower_expr(l, b, v->args[2]);
     return ir_sload(l, ir_binary(l, IR_OP_KECCAK, key, key != NULL ? ir_const(l, f) : NULL));
   }
   if (is_op(v, OP_FLAG_IF) && v->argc == 3) return lower_if_value(l, b, v);
+  if (is_op(v, OP_OPTION_ELIM) && v->argc == 3) return lower_option_value(l, b, v);
   if (is_op(v, OP_FOLD_LIST) && v->argc == 3 && field_of(v->args[2], 1u, &f) && form_at(l, f) == FORM_LIST)
     return lower_fold(l, b, v, f);
-  for (size_t k = 0; v != NULL && v->argc == 2 && k < sizeof BINARY_OPS / sizeof BINARY_OPS[0]; k++)
-    if (is_op(v, BINARY_OPS[k].op)) {
+  for (size_t k = 0; v != NULL && k < sizeof BINARY_OPS / sizeof BINARY_OPS[0]; k++)
+    if (is_op(v, BINARY_OPS[k].op) && v->argc == BINARY_OPS[k].argc) {
       const IrExpr *x = lower_expr(l, b, v->args[0]);
       const IrExpr *y = x != NULL ? lower_expr(l, b, v->args[1]) : NULL;
       return ir_binary(l, BINARY_OPS[k].ir, x, y);
@@ -660,11 +818,23 @@ static int lower_call(Low *l, Stmts *b, Stmts *fx, const CtorInfo *c, const Valu
   return push(l, fx, s);
 }
 
+static int lower_out_words(Low *l, Stmts *b, Stmts *fx, const Value *v);
+
+static int opt_out_none(Low *l, Stmts *b, Stmts *fx, const OptCont *k) {
+  return lower_out_words(l, b, fx, k->arg0);
+}
+
+static int opt_out_some(Low *l, Stmts *b, Stmts *fx, const Value *payload, const OptCont *k) {
+  l->m->fuel = EVAL_FUEL_STEPS;
+  const Value *body = apply_value(l->m, k->arg1, payload);
+  return body != NULL && lower_out_words(l, b, fx, body);
+}
+
 /* Force the words of the outputs into B before any state store, and put one
    LOG for each event and one CALL for each pay or pull into FX, in the order
-   of the list (C-K4-13, C-K4d-6). The caller
-   pushes FX after the state write (C-K4d-2). Keep flagIf branches lazy,
-   including at List positions and within event fields. */
+   of the list (C-K4-13, C-K4d-6). The caller pushes FX after the state write
+   (C-K4d-2). Keep flagIf and option branches lazy, including at List
+   positions and within event fields. */
 static int lower_out_words(Low *l, Stmts *b, Stmts *fx, const Value *v) {
   uint32_t field;
   const CtorInfo *c = is_op(v, OP_CTOR) && v->inst < l->m->ctor_count ? &l->m->ctors[v->inst] : NULL;
@@ -682,21 +852,14 @@ static int lower_out_words(Low *l, Stmts *b, Stmts *fx, const Value *v) {
     Stmts no = {NULL, 0, 0};
     Stmts fx_yes = {NULL, 0, 0};
     Stmts fx_no = {NULL, 0, 0};
-    int ok = cond != NULL && lower_out_words(l, &yes, &fx_yes, v->args[1]) && lower_out_words(l, &no, &fx_no, v->args[2]);
-    int effects = fx_yes.count + fx_no.count > 0;
-    if (ok && effects) cond = ir_set(l, b, cond);
-    IrStmt *s = ok && cond != NULL ? new_stmt(l, IR_STMT_IF) : NULL;
-    IrStmt *t = s != NULL && effects ? new_stmt(l, IR_STMT_IF) : NULL;
-    if (s == NULL || (effects && t == NULL)) return 0;
-    s->expr = cond;
-    s->body = block_of(&yes);
-    s->otherwise = block_of(&no);
-    if (t != NULL) {
-      t->expr = cond;
-      t->body = block_of(&fx_yes);
-      t->otherwise = block_of(&fx_no);
-    }
-    return push(l, b, s) && (t == NULL || push(l, fx, t));
+    if (cond == NULL || !lower_out_words(l, &yes, &fx_yes, v->args[1])
+        || !lower_out_words(l, &no, &fx_no, v->args[2]))
+      return 0;
+    return emit_if(l, b, fx, cond, &yes, &no, &fx_yes, &fx_no);
+  }
+  if (is_op(v, OP_OPTION_ELIM) && v->argc == 3) {
+    OptCont k = {opt_out_none, opt_out_some, v->args[0], v->args[1], 0, NULL, "in the output list"};
+    return lower_option(l, b, fx, v->args[2], &k);
   }
   if (is_op(v, OP_CONS) || is_op(v, OP_CTOR)) {
     for (uint32_t i = 0; i < v->argc; i++)
@@ -708,31 +871,30 @@ static int lower_out_words(Low *l, Stmts *b, Stmts *fx, const Value *v) {
   return ir_set(l, b, lower_expr(l, b, v)) != NULL;
 }
 
+static int opt_result_none(Low *l, Stmts *b, Stmts *fx, const OptCont *k) {
+  (void)fx;
+  (void)k;
+  return push(l, b, new_stmt(l, IR_STMT_REVERT));
+}
+
+static int opt_result_some(Low *l, Stmts *b, Stmts *fx, const Value *payload, const OptCont *k) {
+  (void)fx;
+  (void)k;
+  if (is_op(payload, OP_PAIR) && payload->argc == 2) {
+    Stmts out_fx = {NULL, 0, 0};
+    return lower_out_words(l, b, &out_fx, payload->args[1])
+           && lower_state_write(l, b, &out_fx, payload->args[0]);
+  }
+  return refuse(l, payload, "as an entry result");
+}
+
 static int lower_result(Low *l, Stmts *b, const Value *v) {
-  if (v != NULL && v->kind == VAL_TRAP) return push(l, b, new_stmt(l, IR_STMT_TRAP));
-  if (is_op(v, OP_NONE)) return push(l, b, new_stmt(l, IR_STMT_REVERT));
-  if (is_op(v, OP_FLAG_IF) && v->argc == 3) {
-    const IrExpr *cond = lower_expr(l, b, v->args[0]);
-    Stmts yes = {NULL, 0, 0};
-    Stmts no = {NULL, 0, 0};
-    IrStmt *s = cond != NULL && lower_result(l, &yes, v->args[1]) && lower_result(l, &no, v->args[2])
-                    ? new_stmt(l, IR_STMT_IF) : NULL;
-    if (s == NULL) return 0;
-    s->expr = cond;
-    s->body = block_of(&yes);
-    s->otherwise = block_of(&no);
-    return push(l, b, s);
-  }
-  if (is_op(v, OP_SOME) && v->argc >= 1 && is_op(v->args[v->argc - 1], OP_PAIR) && v->args[v->argc - 1]->argc == 2) {
-    Stmts fx = {NULL, 0, 0};
-    return lower_out_words(l, b, &fx, v->args[v->argc - 1]->args[1])
-           && lower_state_write(l, b, &fx, v->args[v->argc - 1]->args[0]);
-  }
-  return refuse(l, v, "as an entry result");
+  OptCont k = {opt_result_none, opt_result_some, NULL, NULL, 0, NULL, "as an entry result"};
+  return lower_option(l, b, NULL, v, &k);
 }
 
 /* A view body (C-K4-10) is one word and writes no state: the block returns
-   the word. A trap in the word stops the call with TRAP. */
+   the word. */
 static int lower_view(Low *l, Stmts *b, const Value *v) {
   const IrExpr *x = lower_expr(l, b, v);
   IrStmt *s = x != NULL ? new_stmt(l, IR_STMT_RETURN) : NULL;

@@ -16,15 +16,17 @@ def init : State := makeState 0x00000000000000000000000000000000000000aa 0u 0u 0
 -- Entry: add the amount to held (no pull).
 def deposit : (env : Env) -> (s : State) -> (amount : U256) -> Option (Prod State (List Out)) :=
   fun (env : Env) (s : State) (amount : U256) =>
-    some (pair (makeState (owner s) (u256Add (held s) amount) (earned s) (cursor s))
-      nil)
+    bind (u256AddFits (held s) amount) (fun (w : U256AddFits (held s) amount) =>
+      some (pair (makeState (owner s) (u256Add (held s) amount w) (earned s) (cursor s))
+        nil))
 
 -- Entry: move the amount from held to earned (no pay). Revert (none) when the amount is above held.
 def withdraw : (env : Env) -> (s : State) -> (amount : U256) -> Option (Prod State (List Out)) :=
   fun (env : Env) (s : State) (amount : U256) =>
     flagIf (u256Le amount (held s))
-      (some (pair (makeState (owner s) (u256Sub (held s) amount) (u256Add (earned s) amount) (cursor s))
-        nil))
+      (bind (u256AddFits (earned s) amount) (fun (w : U256AddFits (earned s) amount) =>
+        some (pair (makeState (owner s) (u256Sub (held s) amount) (u256Add (earned s) amount w) (cursor s))
+          nil)))
       none
 
 -- Entry with no arguments: record the time and log held and earned (event Stamped).
@@ -34,9 +36,10 @@ def stamp : (env : Env) -> (s : State) -> Option (Prod State (List Out)) :=
       (cons (Stamped (held s) (earned s)) nil))
 
 -- Helper (no Env): add to the history field earned.
-def checkpoint : State -> U256 -> State :=
-  fun (s : State) (x : U256) => makeState (owner s) (held s) (u256Add (earned s) x) (cursor s)
-def checked : State := checkpoint init 7u
+def checkpoint : (s : State) -> (x : U256) -> U256AddFits (earned s) x -> State :=
+  fun (s : State) (x : U256) (w : U256AddFits (earned s) x) =>
+    makeState (owner s) (held s) (u256Add (earned s) x w) (cursor s)
+def checked : State := checkpoint init 7u fits
 
 -- View.
 def balance : (env : Env) -> (s : State) -> U256 := fun (env : Env) (s : State) => held s

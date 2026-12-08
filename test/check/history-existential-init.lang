@@ -3,6 +3,6 @@ state State := makeState history (earned : U256)
 def init : State := makeState 0u
 def boxed : Sigma (A : Type 0) A := pack State init
 def bump : Env -> State -> Option (Prod State (List Out)) :=
-  fun e s => some (pair (makeState (u256Add (earned s) 1u)) nil)
+  fun e s => bind (u256AddFits (earned s) 1u) (fun w => some (pair (makeState (u256Add (earned s) 1u w)) nil))
 def reset : Env -> State -> Option (Prod State (List Out)) :=
   fun e s => some (pair (payload boxed) nil)

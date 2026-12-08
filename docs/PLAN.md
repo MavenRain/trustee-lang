@@ -4,7 +4,9 @@ This file holds the rulings, the reading of the no-trap rule on the
 tcc-evm-contract kit, the codebase database, the type formers, the base
 signature, the governance design, the targets, the agent surface, the slices
 and the open questions. `design/DESIGN.md` is the only source of the
-rulings. Only the tcc-evm-contract seed kit is built today. S1 ruled the
+rulings. Slices S0 to S2 are built today: the seed kit, the S1
+probe, and the S2 Cubical TT front end with core and evaluator trap
+removal. S1 ruled the
 open questions of section 10 (section 1, "The S1 rulings"). A row that still
 says "reading" is the working reading: no S1 ruling changed it.
 
@@ -203,6 +205,17 @@ test`:
 | `src/evm.h`, `src/evm.c` | `Emit.trap`, overflow/div-by-0 jump guards, shared `Trap()` `REVERT` (`0xae96083a`), untyped empty `REVERT` on `IR_STMT_REVERT`, bad calldata, nonzero `CALLVALUE`, dirty high bits and failed ERC-20 `CALL` | S4 |
 | `test/eval/expect.txt`, `test/gate.sh` | Eval overflow and div-by-0 rows expecting `=> trap` and `EVAL_OVERFLOW` | S2 |
 | `test/asm.sh`, `test/asmtool.c`, `test/build.sh`, `test/buildtool.c`, `test/dispatch.sh`, `test/emittool.c`, `test/evm.sh`, `test/evmchain.sh`, `test/lowertool.c`, `test/run/basic.{script,out}`, `test/run/lists.{script,out}`, `test/run/residuals.out` | Tests for `Trap()` selector `0xae96083a`, `IR_STMT_TRAP`, stored-list fold trap handling and trapping views (note: `test/review.sh` line 5 is POSIX shell cleanup `trap`, not a language trap) | S4 |
+
+S2 status (2026-12-08): the S2 rows above are done. `Q-S2-3` ("Minimal
+bridge in S2") also moved a part of the `src/lower.c` row into S2:
+`src/lower.c` erases each `Fits` proof argument, lowers the `addFits`,
+`mulFits` and `nonZero` guards to `Option` branches (`IR_OP_ADD_CARRY`,
+`IR_OP_MUL_CARRY`), and has no `expr_may_trap`, `block_may_trap` or
+`must_trap`. It emits no `IR_STMT_TRAP`. The checked IR ops, `IR_STMT_TRAP`
+and the shared `Trap()` block of `src/evm.c` stay as a defense until S4,
+with their IR-level tests (`test/emittool.c`, `test/asmtool.c` and the
+`test/build.sh` byte pin). The guest rows that expected a trap now expect
+`REFUSE_TRAP` or a typed `Option` result.
 
 R1 also applies to each target and each base type (reading):
 
@@ -411,6 +424,12 @@ go-ahead (`Q-S1-6`).
 | S11 | Agent surface: `langc fmt`, `langc check --json`, `langc mcp` (TinyCC), `SKILL.md` (3 to 5 graded examples), final `AGENTS.md` and `README.md`, `docs/TOKENS.md` | `fmt` fixed point; MCP queries answer; token table reproducible |
 | S12 | Discovery and payment: `funding.json`, `llms.txt`, `.well-known/ai-donate.json`, `AGENTS.md` funding, `server.json`, `docs/openapi.yaml`, x402 endpoint, AgentFund spec, `docs/ROLLOUT.md` | Files validate; local 402 response carries price; outward steps staged for USER |
 | S13 | Close: final `docs/STATUS.md`, `docs/VALIDATION.md`, full cross-target gate, hand-off for USER public flip | Full `make check` exit 0 across all targets |
+
+Status 2026-12-08: S0, S1 and S2 are done. S2 used `mandate-lang` `9a1fc6c`
+as the front-end base and added the `notary-lang` `1bcab14` trap-removal and
+S1-9 layer (`Q-S2-4`, `Q-S2-5`). S2 gate: `make check` exit 0 (191 check
+refusals, 171 evals, 75 EVM chain steps, 32 emit execution regressions) and
+33 of 33 mutants killed. Next: S3.
 
 ## 10. Open questions for S1
 

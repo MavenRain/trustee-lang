@@ -50,7 +50,7 @@ static int regression(const char *name, const char *defs, size_t functions,
   arena_init(&arena, (size_t)1 << 25);
   diag_init(&diag);
   ok = front_load(&arena, name, source, strlen(source), &decls, &diag)
-    && check_program(&arena, &decls, &machine, &diag);
+    && check_program(&arena, &decls, &machine, &diag, CHECK_KIT);
   if (ok) {
     if (empty_fuel) machine.fuel = 0;
     const CtorInfo *ci = &machine.ctors[machine.families[machine.state_family].first_ctor];
@@ -108,7 +108,7 @@ static int order_regression(const char *name, const char *defs, int local_cond) 
   arena_init(&arena, (size_t)1 << 25);
   diag_init(&diag);
   ok = front_load(&arena, name, source, strlen(source), &decls, &diag)
-    && check_program(&arena, &decls, &machine, &diag);
+    && check_program(&arena, &decls, &machine, &diag, CHECK_KIT);
   if (ok) {
     const CtorInfo *ci = &machine.ctors[machine.families[machine.state_family].first_ctor];
     ok = lower_entries(&machine, ci, &program, NULL);
@@ -154,7 +154,7 @@ static int abi_mode_regression(const char *name, const char *source, const char 
   arena_init(&arena, (size_t)1 << 25);
   diag_init(&diag);
   int ok = front_load(&arena, name, source, strlen(source), &decls, &diag)
-    && check_program(&arena, &decls, &machine, &diag);
+    && check_program(&arena, &decls, &machine, &diag, CHECK_KIT);
   if (ok) {
     int status = lower_abi(&machine, out, json);
     if (code != NULL) {
@@ -193,7 +193,7 @@ static int abi_size_regression(const char *name, const char *source, const char 
   arena_init(&arena, (size_t)1 << 25);
   diag_init(&diag);
   int ok = front_load(&arena, name, source, strlen(source), &decls, &diag)
-    && check_program(&arena, &decls, &machine, &diag);
+    && check_program(&arena, &decls, &machine, &diag, CHECK_KIT);
   if (ok) {
     int result = lower_abi(&machine, out, 0);
     ok = (code == NULL ? result == 0 && diag.code == NULL
@@ -226,9 +226,10 @@ static int abi_boundaries(void) {
 #define ENTRY "def entry : Env -> State -> Option (Prod State (List Out)) := fun env s => "
 #define LOGGED "event Logged (x : U256)\n"
 #define TOKEN "0x00000000000000000000000000000000000000aa"
+#define WMAX "115792089237316195423570985008687907853269984665640564039457584007913129639935u"
 
 /* Compare a closed reference fold and the build boundary for its open view. */
-static int fold_regression(const char *name, const char *step, const char *seed, int expected, int refused) {
+static int fold_regression(const char *name, const char *step, const char *seed, uint64_t expected, int refused) {
   char source[4096];
   snprintf(source, sizeof source,
     "state State := makeState (items : List U256)\n"
@@ -245,16 +246,15 @@ static int fold_regression(const char *name, const char *step, const char *seed,
   arena_init(&arena, (size_t)1 << 25);
   diag_init(&diag);
   int ok = front_load(&arena, name, source, strlen(source), &decls, &diag)
-    && check_program(&arena, &decls, &machine, &diag);
+    && check_program(&arena, &decls, &machine, &diag, CHECK_KIT);
   if (ok) {
     const Value *answer = NULL;
     machine.fuel = EVAL_FUEL_STEPS;
     for (uint32_t i = 0; i < machine.def_count; i++)
       if (strcmp(machine.defs[i].name, "answer") == 0) answer = def_value(&machine, i);
     Word got, want;
-    word_u64(want, (uint64_t)expected);
-    ok = expected < 0 ? answer != NULL && answer->kind == VAL_TRAP
-      : word_of(answer, got) && memcmp(got, want, sizeof got) == 0;
+    word_u64(want, expected);
+    ok = word_of(answer, got) && memcmp(got, want, sizeof got) == 0;
     if (ok) {
       int status = lower_build(&machine, TARGET_PART_MAIN, out);
       ok = refused ? status == 1 && diag.code != NULL && strcmp(diag.code, "REFUSE_LOWER") == 0 && ftell(out) == 0
@@ -270,33 +270,90 @@ static int fold_regression(const char *name, const char *step, const char *seed,
   return ok;
 }
 
+/* S1-9 lowering regression: verify IR statement/op counts (always 0 traps)
+   and verify full EVM bytecode build succeeds. */
+static int s19_regression(const char *name, const char *source, IrOp check_op, unsigned op_count,
+                          unsigned branches, unsigned reverts) {
+  Arena arena;
+  Diag diag;
+  DeclList decls;
+  Machine machine;
+  IrProgram program = {NULL, 0};
+  FILE *out = tmpfile();
+  if (out == NULL) return 0;
+  arena_init(&arena, (size_t)1 << 25);
+  diag_init(&diag);
+  int ok = front_load(&arena, name, source, strlen(source), &decls, &diag)
+    && check_program(&arena, &decls, &machine, &diag, CHECK_KIT);
+  if (ok) {
+    const CtorInfo *ci = &machine.ctors[machine.families[machine.state_family].first_ctor];
+    ok = lower_entries(&machine, ci, &program, NULL) && diag.code == NULL && program.func_count == 1;
+  }
+  if (ok) {
+    const IrFunc *f = &program.funcs[0];
+    ok = statements(f->body, IR_STMT_TRAP) == 0
+      && statements(f->body, IR_STMT_IF) == branches
+      && statements(f->body, IR_STMT_REVERT) == reverts
+      && block_operations(f->body, check_op) == op_count;
+  }
+  if (ok) {
+    int status = lower_build(&machine, TARGET_PART_MAIN, out);
+    ok = status == 0 && !diag.set && ftell(out) > 0;
+  }
+  if (!ok) {
+    fprintf(stderr, "FAIL s19 %s\n", name);
+    if (diag.set) diag_print(&diag, stderr);
+  }
+  fclose(out);
+  arena_release(&arena);
+  return ok;
+}
+
+static int buffered_write_regression(void) {
+  const char *dir = getenv("TMPDIR");
+  char path[512];
+  char cmd[768];
+  snprintf(path, sizeof path, "%s/langc-lowertool-abi.lang", dir != NULL && dir[0] != '\0' ? dir : "/tmp");
+  FILE *f = fopen(path, "w");
+  if (f == NULL) return 0;
+  fputs("state State := makeState (n : Nat)\n"
+        "def init : State := makeState 0\n"
+        "def readout : Env -> State -> Nat := fun env s => n s\n", f);
+  fclose(f);
+  snprintf(cmd, sizeof cmd, "build/langc --kit abi '%s' 1</dev/null 2>/dev/null", path);
+  int output_status = system(cmd);
+  remove(path);
+  if (output_status == -1 || !WIFEXITED(output_status) || WEXITSTATUS(output_status) != 2) {
+    fprintf(stderr, "FAIL abi buffered-write (status %d)\n", output_status);
+    return 0;
+  }
+  return 1;
+}
+
 int main(void) {
   int ok = 1;
   const char *head = "fun (x : U256) (acc : U256) => x";
-  const char *sum = "fun (x : U256) (acc : U256) => u256Add x acc";
-  ok &= fold_regression("discard-static-seed-trap", head, "u256Div 1u 0u", 7, 1);
-  ok &= fold_regression("discard-dynamic-seed-trap", head, "u256Div 1u d", 7, 1);
-  ok &= fold_regression("discard-conditional-seed-trap", head,
-    "flagIf (u256Eq d 0u) (u256Div 1u 0u) 0u", 7, 1);
-  ok &= fold_regression("discard-intermediate-trap",
-    "fun (x : U256) (acc : U256) => flagIf (u256Eq x 7u) x (u256Div 1u 0u)", "0u", 7, 1);
-  ok &= fold_regression("discard-dynamic-step-trap",
-    "fun (x : U256) (acc : U256) => flagIf (u256Eq x 7u) x (u256Div 1u x)", "0u", 7, 1);
-  ok &= fold_regression("discard-trap-in-one-branch",
-    "fun (x : U256) (acc : U256) => flagIf (u256Eq x 7u) x (u256Add acc 1u)", "u256Div 1u 0u", 7, 1);
+  const char *sum = "fun (x : U256) (acc : U256) => option 0u (fun w => u256Add x acc w) (u256AddFits x acc)";
   ok &= fold_regression("safe-head", head, "0u", 7, 0);
-  ok &= fold_regression("strict-sum", sum, "0u", 7, 0);
-  ok &= fold_regression("strict-trap-seed", sum, "u256Div 1u 0u", -1, 0);
+  ok &= fold_regression("fits-sum", sum, "0u", 7, 0);
+  ok &= fold_regression("fits-overflow-fallback",
+    "fun (x : U256) (acc : U256) => option 42u (fun w => u256Add x acc w) (u256AddFits x acc)", WMAX, 42, 0);
+  ok &= fold_regression("fits-mul-fold",
+    "fun (x : U256) (acc : U256) => option 1u (fun w => u256Mul (option 1u (fun w2 => u256Add x 1u w2) (u256AddFits x 1u)) acc w) "
+    "(u256MulFits (option 1u (fun w2 => u256Add x 1u w2) (u256AddFits x 1u)) acc)", "2u", 16, 0);
+  ok &= fold_regression("nonzero-div-fold",
+    "fun (x : U256) (acc : U256) => option acc (fun d => u256Div 21u d) (nonZero x)", "5u", 3, 0);
   ok &= fold_regression("strict-conditional",
-    "fun (x : U256) (acc : U256) => flagIf (u256Eq x 7u) (u256Add x acc) (u256Mul x acc)", "0u", 7, 0);
+    "fun (x : U256) (acc : U256) => flagIf (u256Eq x 7u) (option 0u (fun w => u256Add x acc w) (u256AddFits x acc)) (u256Sub x acc)", "0u", 7, 0);
   ok &= abi_regression("list-cons-other-field",
     "state State := makeState (items : List U256) (other : List U256)\n"
     "def init : State := makeState nil nil\n"
     ENTRY "some (pair (makeState (cons 1u (other s)) (other s)) nil)\n", "REFUSE_LOWER", NULL);
-  ok &= abi_regression("init-trap",
+  ok &= abi_regression("hcomp-word",
     "state State := makeState (n : U256)\n"
-    "def init : State := makeState (u256Div 1u 0u)\n"
-    "def value : Env -> State -> U256 := fun env s => n s\n", "REFUSE_LOWER", NULL);
+    "def init : State := makeState 0u\n"
+    "def value : Env -> State -> U256 := fun env s => fold (n s) (fun (i : I) => n s) (hcomp S1 i0 (fun (i : I) => [ i0 -> loop i ]) base)\n",
+    "REFUSE_LOWER", NULL);
   ok &= abi_regression("selector-collision",
     "state State := makeState (n : Nat)\n"
     "def init : State := makeState 0\n"
@@ -327,11 +384,7 @@ int main(void) {
     "{\"type\":\"event\",\"name\":\"Paid\",\"inputs\":[{\"name\":\"amount\",\"type\":\"uint256\",\"indexed\":false}],\"anonymous\":false}\n"
     "]\n", 1);
   ok &= abi_boundaries();
-  int output_status = system("build/langc abi examples/contract.lang 1</dev/null 2>/dev/null");
-  if (output_status == -1 || !WIFEXITED(output_status) || WEXITSTATUS(output_status) != 2) {
-    fprintf(stderr, "FAIL abi buffered-write (status %d)\n", output_status);
-    ok = 0;
-  }
+  ok &= buffered_write_regression();
   ok &= regression("helper-pair",
     "def helper : Env -> State -> Option (Prod Nat Nat) := fun env s => some (pair 1 2)\n",
     0, 0, 0, 0, 0, 0);
@@ -349,44 +402,60 @@ int main(void) {
   ok &= regression("out-ok", LOGGED ENTRY
     "some (pair (makeState 9) (cons (Logged 7u) nil))\n",
     1, 0, 0, 0, 0, 0);
-  ok &= regression("out-trap-second", LOGGED ENTRY
-    "some (pair (makeState 9) (cons (Logged 7u) (cons (Logged (u256Div 7u 0u)) nil)))\n",
-    1, 0, 1, 0, 0, 0);
-  ok &= regression("event-fields-trap", LOGGED ENTRY
-    "some (pair (makeState 9) (cons (Logged (u256Div 7u 0u)) nil))\n",
-    1, 0, 1, 0, 0, 0);
   ok &= regression("out-symbolic-div", LOGGED
-    "def entry : Env -> State -> U256 -> Option (Prod State (List Out)) := fun env s x => "
-    "some (pair (makeState 9) (cons (Logged (u256Div 7u x)) nil))\n",
-    1, 1, 0, 1, 0, 0);
-  ok &= regression("lazy-output-field", LOGGED
-    "def entry : Env -> State -> Flag -> Option (Prod State (List Out)) := fun env s f => "
-    "some (pair (makeState 9) (cons (Logged (flagIf f 7u (u256Div 7u 0u))) nil))\n",
-    1, 1, 1, 0, 1, 0);
-  ok &= regression("lazy-output-list", LOGGED
-    "def entry : Env -> State -> Flag -> Option (Prod State (List Out)) := fun env s f => "
-    "some (pair (makeState 9) (flagIf f nil (cons (Logged (u256Div 7u 0u)) nil)))\n",
-    1, 1, 1, 0, 2, 0);
+    "def entry : Env -> State -> Nat -> Option (Prod State (List Out)) := fun env s x => "
+    "bind (nonZero x) (fun d => some (pair (makeState 9) (cons (Logged (toU256 (natDiv 7 d))) nil)))\n",
+    1, 1, 0, 1, 1, 0);
   ok &= order_regression("effect-order", LOGGED ENTRY
     "some (pair (makeState 9) (cons (Logged 7u) nil))\n", 0);
   ok &= order_regression("effect-order-same-state", LOGGED ENTRY
     "some (pair s (cons (Logged 7u) nil))\n", 0);
   ok &= order_regression("effect-order-stored-flag", LOGGED ENTRY
     "some (pair (makeState 9) (flagIf (natEq (counter s) 0) nil (cons (Logged 7u) nil)))\n", 1);
+  ok &= order_regression("effect-order-option-fits", LOGGED ENTRY
+    "some (pair (makeState 9) (option nil (fun w => cons (Logged (toU256 (natAdd (counter s) 1 w))) nil) (addFits (counter s) 1)))\n", 1);
   ok &= regression("pay-ok", ENTRY
     "some (pair (makeState 9) (cons (pay " TOKEN " " TOKEN " 7u) nil))\n",
     1, 0, 0, 0, 0, 0);
-  ok &= regression("pay-trap", ENTRY
-    "some (pair (makeState 9) (cons (pay " TOKEN " " TOKEN " (u256Div 7u 0u)) nil))\n",
-    1, 0, 1, 0, 0, 0);
   ok &= regression("pay-symbolic-div",
-    "def entry : Env -> State -> U256 -> Option (Prod State (List Out)) := fun env s x => "
-    "some (pair (makeState 9) (cons (pay " TOKEN " " TOKEN " (u256Div 7u x)) nil))\n",
-    1, 1, 0, 1, 0, 0);
+    "def entry : Env -> State -> Nat -> Option (Prod State (List Out)) := fun env s x => "
+    "bind (nonZero x) (fun d => some (pair (makeState 9) (cons (pay " TOKEN " " TOKEN " (toU256 (natDiv 7 d))) nil)))\n",
+    1, 1, 0, 1, 1, 0);
   ok &= order_regression("call-order-pay", ENTRY
     "some (pair (makeState 9) (cons (pay " TOKEN " " TOKEN " 7u) nil))\n", 0);
   ok &= order_regression("call-order-stored-pull", ENTRY
     "some (pair (makeState 9) (flagIf (natEq (counter s) 0) nil (cons (pull " TOKEN " " TOKEN " " TOKEN " 7u) nil)))\n", 1);
+  ok &= s19_regression("add-fits",
+    ABI_STATE "def step : Env -> State -> Nat -> Option (Prod State (List Out)) := fun env s x => "
+    "bind (addFits (counter s) x) (fun w => some (pair (makeState (natAdd (counter s) x w)) nil))\n",
+    IR_OP_ADD_CARRY, 1, 1, 1);
+  ok &= s19_regression("mul-fits",
+    ABI_STATE "def step : Env -> State -> Nat -> Option (Prod State (List Out)) := fun env s x => "
+    "bind (mulFits (counter s) x) (fun w => some (pair (makeState (natMul (counter s) x w)) nil))\n",
+    IR_OP_MUL_CARRY, 1, 1, 1);
+  ok &= s19_regression("u256-add-fits",
+    "state State := makeState (held : U256)\ndef init : State := makeState 0u\n"
+    "def step : Env -> State -> U256 -> Option (Prod State (List Out)) := fun env s x => "
+    "bind (u256AddFits (held s) x) (fun w => some (pair (makeState (u256Add (held s) x w)) nil))\n",
+    IR_OP_WORD_ADD, 1, 1, 1);
+  ok &= s19_regression("u256-mul-fits",
+    "state State := makeState (held : U256)\ndef init : State := makeState 0u\n"
+    "def step : Env -> State -> U256 -> Option (Prod State (List Out)) := fun env s x => "
+    "bind (u256MulFits (held s) x) (fun w => some (pair (makeState (u256Mul (held s) x w)) nil))\n",
+    IR_OP_DIV, 1, 2, 1);
+  ok &= s19_regression("nonzero-mod",
+    ABI_STATE LOGGED "def step : Env -> State -> Nat -> Option (Prod State (List Out)) := fun env s x => "
+    "bind (nonZero x) (fun d => some (pair (makeState (natMod (counter s) d)) (cons (Logged (toU256 (nonZeroValue d))) nil)))\n",
+    IR_OP_MOD, 1, 1, 1);
+  ok &= s19_regression("nonzero-u256-div",
+    "state State := makeState (held : U256)\ndef init : State := makeState 0u\n"
+    "def step : Env -> State -> U256 -> Option (Prod State (List Out)) := fun env s x => "
+    "bind (nonZero x) (fun d => some (pair (makeState (u256Div (held s) d)) nil))\n",
+    IR_OP_DIV, 1, 1, 1);
+  ok &= s19_regression("map-fits",
+    ABI_STATE "def step : Env -> State -> Nat -> Option (Prod State (List Out)) := fun env s x => "
+    "map (fun w => pair (makeState (natAdd (counter s) x w)) nil) (addFits (counter s) x)\n",
+    IR_OP_ADD_CARRY, 1, 1, 1);
   if (ok) puts("lower regressions: passed");
   return ok ? 0 : 1;
 }

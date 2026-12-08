@@ -1,0 +1,2 @@
+-- REFUSE_PARTIAL (S3): addFits gives an Option; take it apart with option or bind.
+def w : AddFits 1 2 := addFits 1 2

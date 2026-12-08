@@ -1,0 +1,2 @@
+-- PATH_END: natAdd 2 3 fits is 5, not 6 (the evaluator).
+def e : Path Nat (natAdd 2 3 fits) 6 := refl

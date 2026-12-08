@@ -1,0 +1,43 @@
+-- The fits tests and nonZero on the chain (S2 U4). Each view gives the value
+-- of the operation when the test gives `some`, and 99 when the test gives
+-- `none`. Each entry writes the value when the test gives `some`, and reverts
+-- when the test gives `none`. The chain test of test/evm.sh runs
+-- test/fits-evm.script on this file: each result on the chain must equal the
+-- result that `langc run` prints.
+state State := makeState (n : Nat) (w : U256)
+def init : State := makeState 0 0u
+
+-- View: the sum of two Nat values, or 99 when the sum does not fit.
+def vAdd : Env -> State -> Nat -> Nat -> Nat :=
+  fun env s a b => option 99 (fun p => natAdd a b p) (addFits a b)
+-- View: the product of two Nat values, or 99 when the product does not fit.
+def vMul : Env -> State -> Nat -> Nat -> Nat :=
+  fun env s a b => option 99 (fun p => natMul a b p) (mulFits a b)
+-- View: the sum of two U256 values, or 99u when the sum does not fit.
+def vUAdd : Env -> State -> U256 -> U256 -> U256 :=
+  fun env s a b => option 99u (fun p => u256Add a b p) (u256AddFits a b)
+-- View: the product of two U256 values, or 99u when the product does not fit.
+def vUMul : Env -> State -> U256 -> U256 -> U256 :=
+  fun env s a b => option 99u (fun p => u256Mul a b p) (u256MulFits a b)
+-- View: the quotient of two Nat values, or 99 when the divisor is 0.
+def vDiv : Env -> State -> Nat -> Nat -> Nat :=
+  fun env s a b => option 99 (fun d => natDiv a d) (nonZero b)
+-- View: the remainder of two Nat values, or 99 when the divisor is 0.
+def vMod : Env -> State -> Nat -> Nat -> Nat :=
+  fun env s a b => option 99 (fun d => natMod a d) (nonZero b)
+-- View: the value of a NonZero Nat, or 99 when the argument is 0.
+def vNz : Env -> State -> Nat -> Nat :=
+  fun env s x => option 99 (fun d => nonZeroValue d) (nonZero x)
+-- View: the quotient of two U256 values, or 99u when the divisor is 0u.
+def vUDiv : Env -> State -> U256 -> U256 -> U256 :=
+  fun env s a b => option 99u (fun d => u256Div a d) (nonZero b)
+
+-- Entry: write the sum to `n`, or revert when the sum does not fit.
+def eAdd : Env -> State -> Nat -> Nat -> Option (Prod State (List Out)) :=
+  fun env s a b => bind (addFits a b) (fun p => some (pair (makeState (natAdd a b p) (w s)) nil))
+-- Entry: write the product to `w`, or revert when the product does not fit.
+def eUMul : Env -> State -> U256 -> U256 -> Option (Prod State (List Out)) :=
+  fun env s a b => bind (u256MulFits a b) (fun p => some (pair (makeState (n s) (u256Mul a b p)) nil))
+-- Entry: write the quotient to `n`, or revert when the divisor is 0.
+def eDiv : Env -> State -> Nat -> Nat -> Option (Prod State (List Out)) :=
+  fun env s a b => bind (nonZero b) (fun d => some (pair (makeState (natDiv a d) (w s)) nil))

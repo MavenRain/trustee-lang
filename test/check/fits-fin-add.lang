@@ -1,0 +1,2 @@
+-- FIN_RANGE: natAdd 2 3 fits is 5 in a type, so 5 is not a value of the Fin.
+def p : Fin (natAdd 2 3 fits) := 5

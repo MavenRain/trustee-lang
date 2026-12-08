@@ -1,0 +1,2 @@
+-- TYPE_MISMATCH: a Nat literal is not evidence.
+def a : Nat := natAdd 1 2 5

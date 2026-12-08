@@ -139,6 +139,14 @@ int main(void) {
   ok &= binary("le-true", IR_OP_LE, 4, 9, 1, 0);
   ok &= binary("le-false", IR_OP_LE, 9, 4, 0, 0);
   ok &= binary("lt-equal", IR_OP_LT, 4, 4, 0, 0);
+  ok &= binary("add-carry-clear", IR_OP_ADD_CARRY, 2, 3, 0, 0);
+  ok &= binary("add-carry-limit", IR_OP_ADD_CARRY, UINT64_MAX, 0, 0, 0);
+  ok &= binary("add-carry-set", IR_OP_ADD_CARRY, UINT64_MAX, 1, 1, 0);
+  ok &= binary("add-carry-equal-operands", IR_OP_ADD_CARRY, 9223372036854775808u, 9223372036854775808u, 1, 0);
+  ok &= binary("mul-carry-clear", IR_OP_MUL_CARRY, 6, 7, 0, 0);
+  ok &= binary("mul-carry-zero", IR_OP_MUL_CARRY, 0, UINT64_MAX, 0, 0);
+  ok &= binary("mul-carry-limit", IR_OP_MUL_CARRY, 4294967295u, 4294967297u, 0, 0);
+  ok &= binary("mul-carry-set", IR_OP_MUL_CARRY, 4294967296u, 4294967296u, 1, 0);
   unsigned char max[32], zero[32] = {0}, nested_input[64], nested_hash[32];
   memset(max, 255, sizeof max);
   const IrExpr full = {.kind = IR_EXPR_WORD, .word = max};

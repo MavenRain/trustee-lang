@@ -11,7 +11,6 @@ exit 0
 exit 0
 # examples/residuals.lang --text
 0x62c69b80 refuse() entry
-0x366e539e crash() entry
 0xe65a0117 earn(uint256) entry
 0x39d3eeec file(uint64,uint256,uint64) entry
 0x99cdee0e own() entry
@@ -43,10 +42,11 @@ exit 0
 exit 0
 # examples/events.lang --json
 langc: USAGE: -: abi takes only --text after the program
-usage: langc check PROG
-       langc eval PROG NAME [ARGS...]
-       langc run PROG SCRIPT
-       langc ir PROG
-       langc abi PROG [--text]
-       langc build PROG [-o OUT] [--runtime]
+usage: langc [--kit] check PROG
+       langc [--kit] eval PROG NAME [ARGS...]
+       langc [--kit] run PROG SCRIPT
+       langc [--kit] ir PROG
+       langc [--kit] abi PROG [--text]
+       langc [--kit] build PROG [-o OUT] [--runtime]
+--kit: the kit mode, the trusted test scope of the kit gate
 exit 2

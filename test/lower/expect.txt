@@ -9,3 +9,6 @@ list-write.lang REFUSE_LOWER
 list-nil-tail.lang REFUSE_LOWER
 nat-fold.lang REFUSE_LOWER
 emit.lang REFUSE_LOWER
+loop-word.lang REFUSE_LOWER
+orbit-word.lang REFUSE_LOWER
+glue-word.lang REFUSE_LOWER

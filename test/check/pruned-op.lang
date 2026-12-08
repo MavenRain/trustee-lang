@@ -1,0 +1,2 @@
+-- NAME_UNKNOWN: ecMul is not in the base span.
+def wrong : Nat := ecMul 1 2

@@ -101,7 +101,7 @@ the `tcc-evm-contract` host column (`formers/tcc-evm-contract.md` and
 | F6 | Front end DONE; EVM build PARTIAL (right `fold` over `List` state field; `Nat` fold at runtime word position refused) | Bounded stored-list folds for lazy `earned` checkpointing; no unbounded loop | O13, O15 |
 | F7, F8 | Front end DONE; EVM build PARTIAL (compile-time normalization only) | Static tables and compile-time folds normalize before lowering | O15 |
 | F9 | Front end DONE; EVM build PARTIAL (first-order entries and views only; no run-time closures) | All contract entries and views are first-order word functions | none |
-| F12, F13 | Front end DONE for `Eq` only; `Path` is `NAME_UNKNOWN` (`probe/CAPABILITY.md` section 9) | S2 ports the `notary-lang` S2 Cubical TT kernel (`Path`, `PathP`, `I`, `transp`, `hcomp`, `Glue`, S1-7) | O7, O14 |
+| F12, F13 | Front end DONE on `Path` since S2 (Cubical TT kernel: `Path`, `PathP`, `I`, `transp`, `hcomp`, `Glue`, S1-7); `Eq` is removed (`Q-S2-2`) | Equality proofs use `Path` with `refl`, `sym`, `cong`, `funExt` and `transp`; proofs erase on EVM | O7, O14 |
 | F15 | PARTIAL: only `domain/domain.lang` declares families; constructors take index or type parameters first (`probe/CAPABILITY.md` section 7) | Retainer and governance types live in core C or `domain/domain.lang` | O15 |
 
 PLAN R2 restricts type formers to finitary cell monads and their duals as
@@ -110,9 +110,19 @@ a type parameter must place that parameter as the single field of one
 generator, and each other field must be closed base data, the family at its
 own parameters, or a path in it; otherwise `REFUSE_CELL`.
 
-PLAN R1 removes all seed-kit trap paths (`natAdd`, `natMul`, `u256Add`,
-`u256Mul`, `u256Div`, lazy trap flags, EVM `Trap()` `0xae96083a`, and empty
-untyped `REVERT`) in slices S2 and S4 under S1-1 and S1-9.
+PLAN R1 removes all seed-kit trap paths in slices S2 and S4 under S1-1 and
+S1-9. S2 removed the front-end paths. `natAdd`, `natMul`, `u256Add` and
+`u256Mul` take a no-overflow witness (`AddFits`, `MulFits`, `U256AddFits`,
+`U256MulFits`), and `u256Div` takes a `NonZero U256` divisor. `addFits`,
+`mulFits`, `u256AddFits`, `u256MulFits` and `nonZero` give the witness as an
+`Option`. The closed witness `fits` checks only when the two operands are
+literals and the result is in range; if not, `langc check` gives
+`REFUSE_TRAP`. `REFUSE_TIME` and `REFUSE_CELL` are the other S2 refusal
+codes. The evaluator has no trap value (`VAL_TRAP` is removed). The EVM
+lowering erases each witness and lowers each guard to an `Option` branch
+(`IR_OP_ADD_CARRY`, `IR_OP_MUL_CARRY`). S4 removes the EVM `Trap()`
+`0xae96083a` block and the empty untyped `REVERT`: after S2, `src/lower.c`
+emits no trap statement, and the block stays only as a defense (`Q-S2-3`).
 
 ## 4. Structures
 
@@ -384,13 +394,14 @@ is the reference evaluator for differential checks.
 
 ### Open items for later slices
 
-- **O13** (Probe-forced, `probe/CAPABILITY.md` sections 3 and 6). How PLAN
-  R1 classifies the evaluator step limit (`EVAL_FUEL` = 20,000,000) and
-  depth limit (`EVAL_DEPTH` = 2000). To be ruled in S2 (default: host tool
-  limits, matching `notary-lang` `Q-S2-3`).
-- **O14** (Probe-forced, `probe/CAPABILITY.md` section 9). Whether `Path`
-  replaces `Eq` completely after the S2 Cubical TT kernel port (matching
-  `notary-lang` `Q-S2-4`). To be ruled in S2.
+- **O13** (RULED in S2, `Q-S2-1`: "Host tool limit"). The evaluator step
+  limit (`EVAL_FUEL` = 20,000,000) and depth limit (`EVAL_DEPTH` = 2000) are
+  limits of the `langc` tool. A program that reaches a limit gets a tool
+  diagnostic, not a guest trap (the same ruling as `notary-lang` `Q-S2-3`).
+- **O14** (RULED in S2, `Q-S2-2`: "Path replaces Eq"). `Eq` and `OP_EQ` are
+  removed. `refl`, `sym`, `cong`, `funExt` and `transp` work on `Path`, and
+  each guest use of `Eq` was rewritten (the same ruling as `notary-lang`
+  `Q-S2-4`).
 - **O15** (Probe-forced, `probe/CAPABILITY.md` section 7). Placement of
   retainer and governance core types: core in C (`VIS_GUEST`) vs
   `domain/domain.lang`. To be ruled in S4 and S8.
@@ -418,8 +429,17 @@ The slice plan (`docs/PLAN.md` section 9, S1-11) maps onto M0 to M3:
 | M2 | S6, S7, S8, S9, S10 | S6 PLONKish/AIR; S7 RISC-V zkVM ELF; S8 autonomous governor, GA and `GovProof`; S9 zkml Circuit IR (`score` + `infer`); S10 in-repo TinyCC STARK prover, EVM verifier bytecode (`--verifier`) and `amend` |
 | M3 | S11, S12, S13 | S11 agent surface (`fmt`, `check --json`, `mcp`, `SKILL.md`, `TOKENS.md`); S12 discovery and payment prep (private); S13 close, final `STATUS.md` and `VALIDATION.md`, full cross-target gate |
 
-Status 2026-12-07: S0 done (`24b3833`, private on `MavenRain/trustee-lang`
+Status 2026-12-08: S0 done (`24b3833`, private on `MavenRain/trustee-lang`
 with Sponsor ON). S1 done (rulings S1-1 to S1-12 recorded, host + SQLite
 probe complete, `SPEC.md`, `probe/CAPABILITY.md` and
-`formers/tcc-evm-contract.md` filled). Next: S2 (Cubical TT kernel port and
-core/eval trap removal).
+`formers/tcc-evm-contract.md` filled). S2 done (rulings `Q-S2-1` to
+`Q-S2-5`): the Cubical TT front end (`Path` replaces `Eq`, cell monads and
+cocells with `REFUSE_CELL`) is merged with the contract front end, and the
+core and the evaluator have no trap (witness arithmetic with `AddFits`,
+`MulFits` and `NonZero`; `REFUSE_TRAP` and `REFUSE_TIME`). The EVM lowering
+has the minimal bridge of `Q-S2-3` (`IR_OP_ADD_CARRY`, `IR_OP_MUL_CARRY`).
+`make check` gives exit 0 with 41 examples, 19 parse refusals, 191 check
+refusals, 16 kit-only refusals, 171 evals, 75 EVM chain steps and 32 emit
+execution regressions. A mutation check of 33 mutants in
+`src/front/check.c`, `src/front/eval.c`, `src/lower.c` and `src/evm.c`
+killed 33 of 33. Next: S3 (SQLite codebase database).

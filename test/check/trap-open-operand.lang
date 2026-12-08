@@ -1,0 +1,2 @@
+-- REFUSE_TRAP: fits needs two literals; an operand that is a variable takes addFits.
+def f : Nat -> Nat := fun (x : Nat) => natAdd x 1 fits

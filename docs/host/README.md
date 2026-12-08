@@ -46,10 +46,10 @@ Prelude names:
 
 | Name | Type | Result |
 |------|------|--------|
-| `u256Add` | `U256 -> U256 -> U256` | The sum. An overflow past 2^256 - 1 traps. |
+| `u256Add` | `(a : U256) -> (b : U256) -> U256AddFits a b -> U256` | The sum. The third argument is the witness that the sum is not above 2^256 - 1. |
 | `u256Sub` | `U256 -> U256 -> U256` | The difference. The result stops at 0. |
-| `u256Mul` | `U256 -> U256 -> U256` | The product. An overflow traps. |
-| `u256Div` | `U256 -> U256 -> U256` | The quotient, rounded down. Division by 0 traps. |
+| `u256Mul` | `(a : U256) -> (b : U256) -> U256MulFits a b -> U256` | The product. The third argument is the witness that the product is not above 2^256 - 1. |
+| `u256Div` | `U256 -> NonZero U256 -> U256` | The quotient, rounded down. The divisor is a `NonZero U256`, made by `nonZero`. |
 | `u256Le` | `U256 -> U256 -> Flag` | `flagYes` when the first is less than or equal to the second. |
 | `u256Eq` | `U256 -> U256 -> Flag` | `flagYes` when the two are equal. |
 | `u256Min` | `U256 -> U256 -> U256` | The smaller of the two. |
@@ -107,13 +107,13 @@ The type of a definition gives its role. There is no keyword for a role.
 The history rule (slice K3c) makes sure that a call cannot make a history field less than before. For a state with at least one history field, `langc check` checks the rule on the core term of each definition, after it resolves the names. It does not check the body of `init` or of a definition with the type `State` after normalization, for example `initial` in `examples/state-aliases.lang`. States without history fields do not need this rule.
 
 - Each use of the state constructor has all of its arguments.
-- The argument for a history field `F` is `F t` or `ADD (F t) e`. `ADD` is `u256Add` for a `U256` field and `natAdd` for a `Nat` field. `t` and `e` can be any terms of the correct type.
+- The argument for a history field `F` is `F t` or `ADD (F t) e w`. `ADD` is `u256Add` for a `U256` field and `natAdd` for a `Nat` field, and `w` is the no-overflow witness (`U256AddFits` or `AddFits`). `t`, `e` and `w` can be any terms of the correct type.
 - A definition with `State` in its type cannot refer to `init` or to a definition with the type `State`, because a return of one of them can put a history field back to its start value. A definition without `State` in its type can refer to them, for example `savedEarned` in `examples/state-aliases.lang`.
 - An open type variable is conservatively treated as possibly containing `State`. For example, `Sigma (A : Type 0) A` can package a state even though its written type does not name `State`, so it cannot hide a reference to `init` or another unchecked state definition.
 - The rule is strict. It refuses a literal (`0u`), a subtraction (`u256Sub (earned s) 1u`), the operands in the other order (`u256Add 1u (earned s)`), the constructor without all of its arguments (`makeState` alone), and a history value that goes through a `fun` binder. A binder with the name of a field, for example `fun (earned : U256) => ...`, is a local and not the field. A view with `State` in its type that refers to `init` or to a definition with the type `State` is also refused.
 - If a definition does not obey the rule, the checker gives `REFUSE_HISTORY_WRITE`.
 
-Why the rule is sound: each state in an entry comes from the input state, or from a constructor that keeps or adds to each history field of a state. A definition without `State` in its type cannot give a state to an entry, because a program cannot declare a family that holds a state (rule R1). Thus each history field of the result is not less than the same field of the input. `u256Add` and `natAdd` trap on overflow, so a value cannot wrap. The test files are `test/check/history-*.lang`.
+Why the rule is sound: each state in an entry comes from the input state, or from a constructor that keeps or adds to each history field of a state. A definition without `State` in its type cannot give a state to an entry, because a program cannot declare a family that holds a state (rule R1). Thus each history field of the result is not less than the same field of the input. `u256Add` and `natAdd` take a no-overflow witness, so a value cannot wrap. The test files are `test/check/history-*.lang`.
 
 `langc run PROG SCRIPT` checks the program `PROG`, gets the start state from `init`, and then does the calls in `SCRIPT` in sequence. Each line of a script is one call:
 
@@ -135,7 +135,7 @@ The output has one line for each call. The calls have the numbers 1, 2, 3 and so
 1 deposit ok
   pull 0x00000000000000000000000000000000000000ee 0x00000000000000000000000000000000000000bb 0x00000000000000000000000000000000000000cc 5u
 2 withdraw revert
-3 deposit trap
+3 deposit revert
 4 withdraw ok
   pay 0x00000000000000000000000000000000000000ee 0x00000000000000000000000000000000000000aa 2u
 5 balance = 3u
@@ -146,7 +146,7 @@ state makeState 0x00000000000000000000000000000000000000aa 3u 2u 105
 
 - `N NAME ok`: the entry gave `some (pair s2 outs)`. The state changes to `s2`. Each `Out` in `outs` follows on a line of its own, in sequence, in the printer form, with two spaces before it.
 - `N NAME revert`: the entry gave `none`. The state does not change.
-- `N NAME trap`: the call has a trap, for example an overflow or a division by 0. A trap is a revert, as on the EVM: the state does not change and the run continues. The run does not write an `EVAL_OVERFLOW` line for a trap.
+- `langc run` never prints a `trap` line, because the front end has no trap. A failed guard, for example an overflow or a division by 0, gives `none`, and the call is a revert: the state does not change and the run continues.
 - `N NAME = VALUE`: the view gave `VALUE`. A view does not change the state.
 - After the last call, the line `state` and the normal form of the final state.
 
@@ -154,7 +154,7 @@ The exit codes of `langc run`:
 
 - 0: the run did all the calls in the script.
 - 1: a check refusal or a script error. The run stops at the first bad line. The output lines of the calls before it stay on stdout.
-  - `RUN_INIT`: the program has no state, it has no `def init : State`, or `init` has a trap.
+  - `RUN_INIT`: the program has no state, it has no `def init : State`, or it has no `Env` family.
   - `RUN_SCRIPT`: a line has fewer than 3 words, a bad `NOW` or `CALLER`, or a NUL byte. The message gives `SCRIPT:LINE`.
   - `EVAL_ENTRY`: `NAME` is not an entry or a view.
   - `EVAL_FUEL`, `EVAL_DEPTH` and `EVAL_PRINT` stop the run, as in `langc eval`.
@@ -217,7 +217,7 @@ Storage layout:
 - Field i of the state is at slot i. A `history` field uses the rule of its type.
 - Words: Nat is a u64 in the low bits. Flag is 0 or 1. U256 is the full word. Addr is in the low 160 bits.
 - A `List T` field at slot s (T is a word type): the length n is at slot s. Element j is at slot keccak256(s) + (n-1-j), thus the head is the last word (C-c9-1). An entry can set the field to a chain of `cons` over the old field (the new words go above the old words, then the length) or to `nil` (the length 0; the old words stay and no read reaches them, C-c10-1). Each other List value gives REFUSE_LOWER.
-- A `fold` over a List field scans from the last element to the head (the right fold). Its seed and step must lower to words. If either computation can trap, the step must be provably strict in its accumulator; otherwise the build gives REFUSE_LOWER, because an eager EVM trap cannot be discarded by a later iteration.
+- A `fold` over a List field scans from the last element to the head (the right fold). Its seed and step must lower to words. No value can trap (S1-9), so the eager evaluation of the two computations is correct.
 - A `Map K V` field at slot s (K and V are word types): the value at key k is at slot keccak256(k . s). k and s are 32-byte big-endian words. A key that is not in the map reads as zero.
 
 Dispatch (slice K4b):
@@ -238,15 +238,15 @@ Entry body (slice K4b):
 
 - `now` is the TIMESTAMP of the block and `caller` is CALLER, the sender of the call.
 - `none` reverts with empty data.
-- A trap reverts with the 4 bytes of the `Trap()` selector, `0xae96083a`.
+- No guest program can trap after S2 (the witness arithmetic has no trap). The EVM `Trap()` block (selector `0xae96083a`) stays in the emitted bytecode as a defense until S4 (`Q-S2-3`).
 - `some (pair STATE OUT)` writes each changed word field and each Map write with SSTORE. Then the block stops (STOP).
-- Before the stores, the block writes one LOG1 for each event of the OUT part, in the order of the list (C-K4-13). Topic 0 is the keccak256 of the event signature (see `## Events`). The data is the field words, 32 bytes each, in the order of the fields. An event with no fields has empty data. An event in a `flagIf` branch is logged only when the branch runs. A revert or a trap removes the logs.
-- `src/lower.c` lowers the first-order word part of the body: Nat, Flag, U256 and Addr values, Option, Prod and `if`. Each op gives the result of the evaluator: Nat add and mul use the K2 u64 rules; U256 add and mul trap on overflow, sub stops at 0, and div rounds down and traps on 0.
+- Before the stores, the block writes one LOG1 for each event of the OUT part, in the order of the list (C-K4-13). Topic 0 is the keccak256 of the event signature (see `## Events`). The data is the field words, 32 bytes each, in the order of the fields. An event with no fields has empty data. An event in a `flagIf` branch is logged only when the branch runs. A revert removes the logs; no guest program can trap, and the defense `Trap()` block also reverts all logs (`Q-S2-3`).
+- `src/lower.c` lowers the first-order word part of the body: Nat, Flag, U256 and Addr values, Option, Prod and `if`. Each op gives the result of the evaluator: Nat and U256 add and mul take a no-overflow witness (`AddFits`, `MulFits`, `U256AddFits`, `U256MulFits`) and have no trap, U256 sub stops at 0, U256 div takes a `NonZero U256` divisor and rounds down, and a failed guard (`addFits`, `mulFits`, `u256AddFits`, `u256MulFits`, `nonZero`) gives `none`.
 
 View body (slice K4c):
 
 - A view returns one word. The block computes the word with the rules of an entry body, puts it in memory at byte 0 and returns these 32 bytes (RETURN). The word has the ABI form of the result type: Nat is `uint64`, Flag is `bool`, U256 is `uint256` and Addr is `address`.
-- A view writes no storage. A trap in a view reverts with the `Trap()` selector, as in an entry.
+- A view writes no storage. No guest view can trap after S2; the defense `Trap()` block (`0xae96083a`) stays until S4 (`Q-S2-3`).
 
 Output:
 
@@ -257,7 +257,7 @@ Output:
 
 REFUSE_LOWER refuses a state that has no storage form in slice K4a: an Option field, a Prod field, a List of a type that is not a word, a nested List, a Map with a key or a value that is not a word, an `init` with arguments, and a program with no state or no `init`. `langc check` refuses a Map with a List value first (REFUSE_MAP).
 
-REFUSE_LOWER also refuses an entry body that slice K4c does not lower: a List field value that is not a chain of `cons` over the old field or `nil` (`test/lower/list-write.lang`; the message names the whole value, O-c11-1), a `fold` at a word position that is not over a List field (`test/lower/nat-fold.lang`), a fold that can discard a trapped accumulator, and each other residual that is not first-order word code. It also refuses an entry that makes an `emit` (`test/lower/emit.lang`), because `emit` has no EVM form: use a named event. Until the CALL lowering of slice K4d, it refuses an entry that makes a `pay` or a `pull` (`test/lower/pay.lang`, `test/lower/pull.lang`, C-K4d-1). The same rules apply to the body of a view. A def with the type of an entry or a view and an argument that is not a word is a helper: it is not in the dispatcher.
+REFUSE_LOWER also refuses an entry body that slice K4c does not lower: a List field value that is not a chain of `cons` over the old field or `nil` (`test/lower/list-write.lang`; the message names the whole value, O-c11-1), a `fold` at a word position that is not over a List field (`test/lower/nat-fold.lang`), and each other residual that is not first-order word code. It also refuses an entry that makes an `emit` (`test/lower/emit.lang`), because `emit` has no EVM form: use a named event. Until the CALL lowering of slice K4d, it refuses an entry that makes a `pay` or a `pull` (`test/lower/pay.lang`, `test/lower/pull.lang`, C-K4d-1). The same rules apply to the body of a view. A def with the type of an entry or a view and an argument that is not a word is a helper: it is not in the dispatcher.
 
 The other refusals of `langc build` (exit 1, no output):
 
@@ -267,9 +267,9 @@ The other refusals of `langc build` (exit 1, no output):
 
 `test/build.sh` builds `examples/contract.lang`, `examples/map.lang` and `examples/storage.lang`, runs each code with `evm run --create --dump` and compares each storage slot with `langc eval PROG init`. `build/slottool HEX` computes the keccak256 slots. The script also runs the rows of `test/lower/expect.txt` and the output cases.
 
-`test/dispatch.sh` builds `examples/residuals.lang` and does 20 calls with geth `evm run`: empty call data, a short selector, an unknown selector, a call value (and a control call with no value), `none`, a trap, a caller that is not the owner, short call data, dirty Nat bits, Nat 2^64 - 1, dirty Addr bits (bit 160), a dirty Flag word (the value 2), a control call with an Addr and a Flag argument, and the storage after three entries. The selectors and the Map slots come from the SHA3 op of `evm`, not from `langc`.
+`test/dispatch.sh` builds `examples/residuals.lang` and does 19 checks with geth `evm run`: empty call data, a short selector, an unknown selector, a call value (and a control call with no value), `none`, a caller that is not the owner, short call data, dirty Nat bits, Nat 2^64 - 1, dirty Addr bits (bit 160), a dirty Flag word (the value 2), a control call with an Addr and a Flag argument, and the storage after three entries. The selectors and the Map slots come from the SHA3 op of `evm`, not from `langc`.
 
-`test/evm.sh` is the chain test (the helpers are in `test/evmchain.sh`). It deploys `test/contract-nocall.lang` (C-K4d-5), `examples/map.lang`, `examples/residuals.lang`, `examples/events.lang`, `examples/lists.lang` and `test/same-state.lang` with `evm run --create`. Then it does one `evm run --prestate --dump` step for each call of `test/run/basic.script`, `test/run/map.script`, `test/run/residuals.script`, `test/run/events.script`, `test/run/lists.script` and `test/same-state.script` (43 steps). The entry `ping` of `test/same-state.lang` keeps the state and emits one event: after a `ping` step the storage must not change, and the step must have one LOG1 (O-d7-1). `test/run/basic.script` runs on `test/contract-nocall.lang` and not on `examples/contract.lang` (C-K4d-5): this test has no code at the token 0x..ee, thus the CALLs of `deposit` and `withdraw` revert (C-K4-14), while `langc run` says ok. The block TIMESTAMP of a step is `NOW` (the prestate timestamp) and the sender is `CALLER`. After each step, the storage must equal the state that `langc run` prints for the calls up to that step. The result must agree with the result of the call: ok, revert (`none`) or trap. A view call must return the 32-byte word of the value that `langc run` prints for the view. The logs of each step (`evm run --debug`) must equal the events that `langc run` prints for the call: one LOG1 for each event, in order, with topic 0 and the data words. The selectors come from the SHA3 op of `evm`. The argument types come from the `def` line of the entry.
+`test/evm.sh` is the chain test (the helpers are in `test/evmchain.sh`). It deploys `test/contract-nocall.lang` (C-K4d-5), `examples/map.lang`, `examples/residuals.lang`, `examples/events.lang`, `examples/lists.lang`, `test/same-state.lang` and `test/fits-evm.lang` with `evm run --create`. Then it does one `evm run --prestate --dump` step for each call of `test/run/basic.script`, `test/run/map.script`, `test/run/residuals.script`, `test/run/events.script`, `test/run/lists.script`, `test/same-state.script` and `test/fits-evm.script` (75 steps: 42 steps in the first 6 chains and 33 steps in `test/fits-evm.script`). `test/fits-evm.lang` (8 views, 3 entries) runs the S2 witness guards (`addFits`, `mulFits`, `nonZero` and the `U256` forms) on the chain. The entry `ping` of `test/same-state.lang` keeps the state and emits one event: after a `ping` step the storage must not change, and the step must have one LOG1 (O-d7-1). `test/run/basic.script` runs on `test/contract-nocall.lang` and not on `examples/contract.lang` (C-K4d-5): this test has no code at the token 0x..ee, thus the CALLs of `deposit` and `withdraw` revert (C-K4-14), while `langc run` says ok. The block TIMESTAMP of a step is `NOW` (the prestate timestamp) and the sender is `CALLER`. After each step, the storage must equal the state that `langc run` prints for the calls up to that step. The result must agree with the result of the call: ok, revert (`none`) or trap. A view call must return the 32-byte word of the value that `langc run` prints for the view. The logs of each step (`evm run --debug`) must equal the events that `langc run` prints for the call: one LOG1 for each event, in order, with topic 0 and the data words. The selectors come from the SHA3 op of `evm`. The argument types come from the `def` line of the entry.
 
 `test/mock.sh` is the test of the mock ERC-20 token (C-K4d-3) for the K4d differential test. `build/asmtool mock` writes the runtime of the token (182 bytes). The word in storage slot 0 sets the mode: 0 moves the amount and returns the word 1, 1 returns the word 0 and does not move the amount, 2 moves the amount and returns no data, and other values revert. The balance of an address is at the slot equal to the address word. There is no allowance check. Each move writes one LOG3 `Transfer(from, to)` with the amount as the data word. An unknown selector reverts. The test does 13 `evm run --prestate --dump` steps: `transfer` and `transferFrom` in each mode, a transfer to the same address, a balance that wraps, an unknown selector and a token address with no code. For each step, the result, the storage and the logs must equal the expected rows.
 

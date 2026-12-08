@@ -1,0 +1,2 @@
+-- REFUSE_PARTIAL: the literal 0u is not a NonZero U256.
+def q : U256 := u256Div 7u 0u

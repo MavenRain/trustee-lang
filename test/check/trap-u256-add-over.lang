@@ -1,0 +1,2 @@
+-- REFUSE_TRAP: the U256 sum is above 2^256 - 1, so fits is not evidence.
+def a : U256 := u256Add 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffu 1u fits

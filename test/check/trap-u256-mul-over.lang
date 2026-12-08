@@ -1,0 +1,2 @@
+-- REFUSE_TRAP: the U256 product is above 2^256 - 1, so fits is not evidence.
+def a : U256 := u256Mul 0x100000000000000000000000000000000u 0x100000000000000000000000000000000u fits

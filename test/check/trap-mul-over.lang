@@ -1,0 +1,2 @@
+-- REFUSE_TRAP: the product is above 18446744073709551615, so fits is not evidence.
+def a : Nat := natMul 4294967296 4294967296 fits

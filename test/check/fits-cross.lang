@@ -1,0 +1,2 @@
+-- TYPE_MISMATCH: evidence for a product is not evidence for a sum.
+def f : MulFits 1 2 -> Nat := fun (w : MulFits 1 2) => natAdd 1 2 w

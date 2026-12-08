@@ -1,0 +1,161 @@
+-- S4 Part 2 (PLAN 4.1, 4.4, section 5): Trace, its category laws, the meaning functor and Stream of batches.
+-- Checked U256 arithmetic uses u256AddFits, u256MulFits and nonZero: out-of-range steps return none.
+
+def bound : U256 := 0xffffffffffffffffffffffffffffffffu
+def W : Type 0 := Prod U256 U256
+
+def uAdd : U256 -> U256 -> Option U256 := fun (a b : U256) =>
+  bind (u256AddFits a b) (fun (w : U256AddFits a b) => some (u256Add a b w))
+def uMul : U256 -> U256 -> Option U256 := fun (a b : U256) =>
+  bind (u256MulFits a b) (fun (w : U256MulFits a b) => some (u256Mul a b w))
+def divFloor : U256 -> U256 -> Option U256 := fun (n d : U256) =>
+  map (fun (nz : NonZero U256) => u256Div n nz) (nonZero d)
+def divCeil : U256 -> U256 -> Option U256 := fun (n d : U256) =>
+  bind (divFloor n d) (fun (q : U256) =>
+    bind (uMul q d) (fun (qd : U256) =>
+      flagIf (u256Eq qd n) (some q) (uAdd q 1u)))
+
+def checkedReserves : U256 -> U256 -> Option W := fun (x y : U256) =>
+  flagIf (u256Le 1u x) (flagIf (u256Le x bound)
+    (flagIf (u256Le 1u y) (flagIf (u256Le y bound) (some (pair x y)) none) none) none) none
+
+-- swapIn (PLAN 4.2): dx goes in, floor (y * dx / (x + dx)) goes out.
+def outIn : (x y dx : U256) -> Option U256 := fun (x y dx : U256) =>
+  bind (uMul y dx) (fun (num : U256) => bind (uAdd x dx) (fun (den : U256) => divFloor num den))
+def swapInW : (x y dx : U256) -> Option W := fun (x y dx : U256) =>
+  bind (uAdd x dx) (fun (nx : U256) => bind (outIn x y dx) (fun (out : U256) => checkedReserves nx (u256Sub y out)))
+
+-- swapOut (PLAN 4.2): c goes out, ceil (x * c / (y - c)) goes in. The proof says c < y.
+def inOut : (x y c : U256) -> Option U256 := fun (x y c : U256) =>
+  bind (uMul x c) (fun (num : U256) => divCeil num (u256Sub y c))
+def swapOutW : (x y c : U256) -> Option W := fun (x y c : U256) =>
+  bind (inOut x y c) (fun (inp : U256) => bind (uAdd x inp) (fun (nx : U256) => checkedReserves nx (u256Sub y c)))
+
+def addLiqW : (x y dx dy : U256) -> Option W := fun (x y dx dy : U256) =>
+  bind (uAdd x dx) (fun (nx : U256) => bind (uAdd y dy) (fun (ny : U256) => checkedReserves nx ny))
+
+-- claim (PLAN 4.4, destination side).
+def claimW : (x y c : U256) -> Option W := fun (x y c : U256) =>
+  bind (outIn y x c) (fun (out : U256) => bind (uAdd y c) (fun (ny : U256) => checkedReserves (u256Sub x out) ny))
+
+-- Trace (PLAN 4.1, O5, Q2 (a)). W is the reserve words. A step is one of four kinds:
+-- swapIn dx, swapOut c, addLiq (dx, dy) and claim c (the bridge).
+def Step : Type 0 := Sum U256 (Sum U256 (Sum W U256))
+def swapInStepW : (x y dx : U256) -> Option W := fun (x y dx : U256) =>
+  flagIf (u256Le 1u dx) (swapInW x y dx) none
+def addLiqStepW : (x y dx dy : U256) -> Option W := fun (x y dx dy : U256) =>
+  flagIf (u256Le 1u dx) (flagIf (u256Le 1u dy)
+    (bind (uMul dx y) (fun (lhs : U256) =>
+      bind (uMul dy x) (fun (rhs : U256) =>
+        flagIf (u256Le lhs rhs)
+          (bind (uAdd rhs 1u) (fun (rhs1 : U256) =>
+            bind (uAdd lhs x) (fun (lhsx : U256) =>
+              flagIf (u256Le rhs1 lhsx) (addLiqW x y dx dy) none)))
+          none)))
+    none) none
+def stepW : Step -> W -> Option W := fun (s : Step) (r : W) =>
+  elim (fun (t : Step) => Option W) (fun (dx : U256) => swapInStepW (first r) (second r) dx)
+    (fun (u : Sum U256 (Sum W U256)) => elim (fun (t : Sum U256 (Sum W U256)) => Option W)
+      (fun (c : U256) => swapOutW (first r) (second r) c)
+      (fun (v : Sum W U256) => elim (fun (t : Sum W U256) => Option W)
+        (fun (d : W) => addLiqStepW (first r) (second r) (first d) (second d))
+        (fun (c : U256) => claimW (first r) (second r) c) v) u) s
+
+-- Trace is the free monoid FreeMon Step: the free category on the graph with one object
+-- and one edge for each step. The category laws are the path constructors of FreeMon,
+-- so they hold at open traces. fmSquash makes Trace a set (the trunc of PLAN 4.1).
+def Trace : Type 0 := FreeMon Step
+def tId : Trace := fmUnit Step
+def tStep : Step -> Trace := fun (s : Step) => fmEta Step s
+def tSeq : Trace -> Trace -> Trace := fun (f g : Trace) => fmMul Step f g
+def tIdl : (t : Trace) -> Path Trace (tSeq tId t) t := fun (t : Trace) => fun (i : I) => fmUnitL Step t i
+def tIdr : (t : Trace) -> Path Trace (tSeq t tId) t := fun (t : Trace) => fun (i : I) => fmUnitR Step t i
+def tAssoc : (f g h : Trace) -> Path Trace (tSeq (tSeq f g) h) (tSeq f (tSeq g h)) :=
+  fun (f g h : Trace) => fun (i : I) => fmAssoc Step f g h i
+def tIsSet : isSet Trace := fmIsSet Step
+
+-- The target of the meaning functor: the endomaps of Trunc0 (Option W). Trunc0 (Option W) is a set by squash0,
+-- so Run is a set by squash0 at each point. This avoids isSet U256 (O29).
+def Run : Type 0 := Trunc0 (Option W) -> Trunc0 (Option W)
+def runId : Run := fun (t : Trunc0 (Option W)) => t
+def runSeq : Run -> Run -> Run := fun (f g : Run) (t : Trunc0 (Option W)) => g (f t)
+def runIsSet : isSet Run := fun (f g : Run) (p q : Path Run f g) => fun (i : I) => fun (j : I) => fun (t : Trunc0 (Option W)) =>
+  squash0 (Option W) (f t) (g t) (fun (k : I) => (p @ k) t) (fun (k : I) => (q @ k) t) i j
+def runAssoc : (f g h : Run) -> Path Run (runSeq (runSeq f g) h) (runSeq f (runSeq g h)) := fun (f g h : Run) => refl
+def runUnitL : (f : Run) -> Path Run (runSeq runId f) f := fun (f : Run) => refl
+def runUnitR : (f : Run) -> Path Run (runSeq f runId) f := fun (f : Run) => refl
+def stepRun : Step -> Run := fun (s : Step) (t : Trunc0 (Option W)) =>
+  fold (fun (mr : Option W) => trunc0 (Option W) (bind mr (stepW s)))
+    (fun (x : Trunc0 (Option W)) (y : Trunc0 (Option W)) (p : Path (Trunc0 (Option W)) x y) (q : Path (Trunc0 (Option W)) x y) =>
+      fun (i : I) => fun (j : I) => squash0 (Option W) x y p q i j) t
+
+-- The meaning functor (PLAN section 5): mu is the fold of FreeMon into Run.
+-- mu (id) = id and mu (g o f) = mu (g) o mu (f) hold by computation at open traces.
+def mu : Trace -> Run := fmFold Step Run runIsSet runId runSeq runAssoc runUnitL runUnitR stepRun
+def muId : Path Run (mu tId) runId := refl
+def muSeq : (f g : Trace) -> Path Run (mu (tSeq f g)) (runSeq (mu f) (mu g)) := fun (f g : Trace) => refl
+def muStep : (s : Step) -> Path Run (mu (tStep s)) (stepRun s) := fun (s : Step) => refl
+
+-- The slice over W * W: a trace from p to q is a trace and a path from its run at p to q.
+def TraceAt : W -> W -> Type 0 := fun (p q : W) => (t : Trace) * Path (Trunc0 (Option W)) (mu t (trunc0 (Option W) (some p))) (trunc0 (Option W) (some q))
+def idAt : (p : W) -> TraceAt p p := fun (p : W) => pack tId refl
+def seqAt : (p q r : W) -> TraceAt p q -> TraceAt q r -> TraceAt p r := fun (p q r : W) (a : TraceAt p q) (b : TraceAt q r) =>
+  pack (tSeq (witness a) (witness b))
+    (trans (Trunc0 (Option W)) (mu (witness b) (mu (witness a) (trunc0 (Option W) (some p)))) (mu (witness b) (trunc0 (Option W) (some q))) (trunc0 (Option W) (some r))
+      (fun (i : I) => mu (witness b) (payload a @ i)) (payload b))
+
+-- Closed runs from w0 (the reserves of examples/pool.lang).
+def w0 : W := pair 1000u 1000u
+def runAt : Trace -> Trunc0 (Option W) := fun (t : Trace) => mu t (trunc0 (Option W) (some w0))
+def tIn : Trace := tStep (inl 100u)
+def tOut : Trace := tStep (inr (inl 90u))
+def tAdd : Trace := tStep (inr (inr (inl (pair 100u 100u))))
+def tClaim : Trace := tStep (inr (inr (inr 100u)))
+def runIn : Trunc0 (Option W) := runAt tIn
+def runInOut : Trunc0 (Option W) := runAt (tSeq tIn tOut)
+def runAdd : Trunc0 (Option W) := runAt tAdd
+def runClaim : Trunc0 (Option W) := runAt tClaim
+def runNone : Trunc0 (Option W) := runAt tId
+def runZeroIn : Nat -> Option Flag := fun (n : Nat) =>
+  map (fun (r : W) => u256Eq (first r) 1000u) (stepW (inl (toU256 n)) w0)
+def runLiquidity : (x y dx dy : U256) -> Trunc0 (Option W) := fun (x y dx dy : U256) =>
+  mu (tStep (inr (inr (inl (pair dx dy))))) (trunc0 (Option W) (some (pair x y)))
+def liquidityX : (x y dx dy : U256) -> Option U256 := fun (x y dx dy : U256) =>
+  map (fun (r : W) => first r) (stepW (inr (inr (inl (pair dx dy)))) (pair x y))
+def liquidityY : (x y dx dy : U256) -> Option U256 := fun (x y dx dy : U256) =>
+  map (fun (r : W) => second r) (stepW (inr (inr (inl (pair dx dy)))) (pair x y))
+def runLiqUnder : Nat -> Option Flag := fun (n : Nat) =>
+  map (fun (x : U256) => u256Eq x 1100u) (liquidityX 1000u 1000u 100u (toU256 n))
+def runLiqOver : Nat -> Option Flag := fun (n : Nat) =>
+  map (fun (y : U256) => u256Eq y 1100u) (liquidityY 1000u 1000u (toU256 n) 100u)
+def runLiqZeroX : Nat -> Option Flag := fun (n : Nat) =>
+  map (fun (y : U256) => u256Eq y 1001u) (liquidityY 1000u 1000u (toU256 n) 1u)
+def runLiqZeroY : Nat -> Option Flag := fun (n : Nat) =>
+  map (fun (x : U256) => u256Eq x 1001u) (liquidityX 1000u 1000u 1u (toU256 n))
+def runLiqZeroBoth : Nat -> Option Flag := fun (n : Nat) =>
+  map (fun (y : U256) => u256Eq y 1000u) (liquidityY 1000u 1000u (toU256 n) (toU256 n))
+def runLiqRounded : Trunc0 (Option W) := runLiquidity 1100u 910u 100u 83u
+def runLiqRoundUnder : Nat -> Option Flag := fun (n : Nat) =>
+  map (fun (x : U256) => u256Eq x 1200u) (liquidityX 1100u 910u 100u (toU256 n))
+def runLiqRoundOver : Nat -> Option Flag := fun (n : Nat) =>
+  map (fun (y : U256) => u256Eq y 994u) (liquidityY 1100u 910u 100u (toU256 n))
+def inOutAt : TraceAt w0 (pair 1221u 820u) := seqAt w0 (pair 1100u 910u) (pair 1221u 820u) (pack tIn refl) (pack tOut refl)
+
+-- Stream of batches (PLAN 4.4, O16): batch n adds liquidity (n, n). The seed is the batch index.
+def nextWord : U256 -> U256 := fun (n : U256) =>
+  option n (fun (w : U256AddFits n 1u) => u256Add n 1u w) (u256AddFits n 1u)
+def Batch : Type 0 := Trace
+def batchAt : U256 -> Batch := fun (n : U256) => tStep (inr (inr (inl (pair n n))))
+def batches : Stream Batch := sCorec Batch U256 batchAt nextWord 1u
+-- settle2 s is the run from w0 of the first two batches of s. sExtend gives it at each position.
+def settle2 : Stream Batch -> Trunc0 (Option W) := fun (s : Stream Batch) => runAt (tSeq (sHead Batch s) (sHead Batch (sTail Batch s)))
+def settled : Stream (Trunc0 (Option W)) := sExtend Batch (Trunc0 (Option W)) settle2 batches
+def settledHead : Trunc0 (Option W) := sHead (Trunc0 (Option W)) settled
+def settledNext : Trunc0 (Option W) := sHead (Trunc0 (Option W)) (sTail (Trunc0 (Option W)) settled)
+def dupNext : Trunc0 (Option W) := settle2 (sHead (Stream Batch) (sTail (Stream Batch) (sDuplicate Batch batches)))
+-- The state stream: the seed is the index and the state; the observation is the state.
+def states : Stream (Trunc0 (Option W)) := sCorec (Trunc0 (Option W)) (Prod U256 (Trunc0 (Option W))) (fun (st : Prod U256 (Trunc0 (Option W))) => second st)
+  (fun (st : Prod U256 (Trunc0 (Option W))) => pair (nextWord (first st)) (mu (batchAt (first st)) (second st))) (pair 1u (trunc0 (Option W) (some w0)))
+def stateTwo : Trunc0 (Option W) := sHead (Trunc0 (Option W)) (sTail (Trunc0 (Option W)) (sTail (Trunc0 (Option W)) states))
+-- The state after two batches is the head of settled.
+def lawSettle : Path (Trunc0 (Option W)) stateTwo settledHead := refl

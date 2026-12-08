@@ -8,6 +8,14 @@ uncommitted S1 files (`docs/PLAN.md`, `Makefile`, `test/gate.sh`,
 Other work loaded the machine (load average 16.05 at start, 20.85 at end,
 L2 and L536), so each wall time is an upper bound.
 
+S2 status (2026-12-08): this file records the seed kit at `24b3833`. Slice
+S2 changed three probe facts (consequences 2, 3 and 4 at the end of this
+file). `Path` replaces `Eq` (section 9, `Q-S2-2`). The front end has no
+trap: `natAdd`, `natMul`, `u256Add`, `u256Mul` and `u256Div` take a witness,
+and `eval` does not print `trap` or `EVAL_OVERFLOW` (sections 1 and 4).
+`EVAL_FUEL` and `EVAL_DEPTH` are host tool limits (sections 3 and 6,
+`Q-S2-1`). The EVM `Trap()` block stays as a defense until S4 (`Q-S2-3`).
+
 To run the probe again: `zsh -f /Users/oobi/Documents/trustee-lang-work/s1/probe/probe.sh`
 (outside the repo; the log is `trustee-lang-work/s1/probe/probe.log`, cited
 below as `Ln`). Each step runs under `probe/guard.py --rss-mb 4096
