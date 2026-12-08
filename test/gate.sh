@@ -94,6 +94,14 @@ build/langc 2>/dev/null || status=$?
 status=0
 build/langc check "$tmp/missing.lang" 2>/dev/null || status=$?
 [ "$status" -eq 2 ] || { echo "FAIL missing file: want exit 2, got $status"; fail=$((fail + 1)); }
+# The SQLite probe: the engine builds with TinyCC, and the schema draft of
+# docs/PLAN.md section 3 keeps one defs row.
+status=0
+got=$(build/probe/sqlite-probe "$tmp/trustee.db" 2>&1) || status=$?
+case "$status:$got" in
+  "0:PROBE OK "*" foreign_keys 1") echo "sqlite: $got" ;;
+  *) echo "FAIL sqlite-probe: exit $status, $got"; fail=$((fail + 1)) ;;
+esac
 rm -rf "$tmp"
 
 # design/DESIGN.md keeps the USER request byte-exact, so the scan skips it.

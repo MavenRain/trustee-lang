@@ -15,8 +15,10 @@ LOWER_TOOL = test/lowertool.c $(FRONT) $(TARGET)
 EVM_TOOL = test/evmtool.c src/asm.c src/keccak.c
 EMIT_TOOL = test/emittool.c $(filter-out src/evm.c,$(TARGET))
 HEADERS = $(wildcard src/*.h src/front/*.h)
+# The SQLite amalgamation probe of slice S1. PIN gives the SQLite version.
+SQLITE_FLAGS = -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DISABLE_INTRINSIC
 
-.PHONY: build check check-clang clean
+.PHONY: build check check-clang clean probe-sqlite
 
 build: build/langc build/asmtool build/fronttool build/runtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool
 
@@ -57,6 +59,20 @@ build/emittool: $(EMIT_TOOL) src/evm.c $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/emittool $(EMIT_TOOL)
 
+build/probe/sqlite3.o: vendor/sqlite/sqlite3.c vendor/sqlite/sqlite3.h
+	mkdir -p build/probe
+	$(TCC) $(SQLITE_FLAGS) -c -o build/probe/sqlite3.o vendor/sqlite/sqlite3.c
+
+build/probe/sqlite-probe: probe/sqlite-probe.c build/probe/sqlite3.o
+	$(TCC) $(CFLAGS) -Ivendor/sqlite -o build/probe/sqlite-probe probe/sqlite-probe.c build/probe/sqlite3.o
+
+probe-sqlite: build/probe/sqlite-probe
+	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/trustee-sqlite.XXXXXXXX") || exit; \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	out=$$(build/probe/sqlite-probe "$$tmp/trustee.db") || exit; \
+	printf '%s\n' "$$out"; \
+	case "$$out" in "PROBE OK "*" foreign_keys 1") ;; *) exit 1 ;; esac
+
 check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(TOOL)
@@ -67,8 +83,9 @@ check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(LOWER_TOOL) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(EMIT_TOOL)
 	$(CC) $(CLANG_FLAGS) $(EVM_TOOL)
+	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite probe/sqlite-probe.c
 
-check: build/langc build/asmtool build/fronttool build/runtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool check-clang
+check: build/langc build/asmtool build/fronttool build/runtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool build/probe/sqlite-probe check-clang
 	sh test/gate.sh
 	sh test/run.sh
 	sh test/asm.sh

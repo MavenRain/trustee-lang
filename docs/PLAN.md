@@ -4,8 +4,9 @@ This file holds the rulings, the reading of the no-trap rule on the
 tcc-evm-contract kit, the codebase database, the type formers, the base
 signature, the governance design, the targets, the agent surface, the slices
 and the open questions. `design/DESIGN.md` is the only source of the
-rulings. Only the tcc-evm-contract seed kit is built today. Each row that
-says "reading" is not ruled. S1 rules it.
+rulings. Only the tcc-evm-contract seed kit is built today. S1 ruled the
+open questions of section 10 (section 1, "The S1 rulings"). A row that still
+says "reading" is the working reading: no S1 ruling changed it.
 
 ## 1. Rulings
 
@@ -92,6 +93,86 @@ says "reading" is not ruled. S1 rules it.
 - A1 (agent adoption). Every item of `DESIGN.md` section 4 is a deliverable.
   Section 8 maps each item to a file and a slice.
 
+### The S1 rulings
+
+The USER answered `Q-S1-1` to `Q-S1-11` and the follow-up `Q-S1-12` on
+2026-12-07 in four dialogs. Each quoted label is the USER pick, verbatim.
+
+- S1-1 (`Q-S1-1`, R1). "REVERT with typed code (Recommended)". A `REVERT`
+  that carries the typed refusal code and leaves state unchanged is the EVM
+  encoding of the refusal arm. It is permitted only at the entry boundary.
+  There is no `INVALID`, no `Panic` and no untyped `REVERT`.
+- S1-2 (`Q-S1-2`, R5). "One mechanism: DB transaction (Recommended)". An
+  amendment is a candidate database transaction (R3) that repoints a name. A
+  contract policy amendment is the case where the name is the contract
+  policy. One proof statement covers both.
+- S1-3 (`Q-S1-3`, R5). "No amend until full proof". This is not the
+  recommended answer. The `amend` entry stays closed until a full proof of
+  the model inference exists. The policy stays at the last proven one until
+  then. Reading of "full" (not ruled): the proof constrains each `infer`
+  call (`NMOD` v1) and each `score` call (`SCORER` v1) of the genetic
+  algorithm run, together with the model commitment, the genetic algorithm
+  and the admission of the winner.
+- S1-4 (`Q-S1-4`, T2). "Prover in C in this repo". This is not the
+  recommended answer. The prover is a C program in this repo, built by
+  TinyCC. There is no external prover and no prover pin.
+- S1-5 (`Q-S1-5`, R5, R6). "Integer C99 NMOD, 3e9 B (Recommended)". Pure
+  integer C99 `NMOD` v1 (at most `3,000,000,000` bytes, `int8` weights,
+  `int32` scales, peak memory at most `4,000,000,000` bytes) plus `SCORER`
+  v1 (at most `4306` bytes), compiled by TinyCC.
+- S1-6 (`Q-S1-6`, A1). "Private; outward steps wait (Recommended)". The
+  repo stays private. The slices prepare all in-tree files, a local x402
+  server and the specs. Each outward step and the public flip waits for an
+  explicit USER action or go-ahead. The account-wide
+  `MavenRain/.github/FUNDING.yml` stays active.
+- S1-7 (`Q-S1-7`, R2). "Port notary-lang S2 kernel (Recommended)".
+- S1-8 (`Q-S1-8`, R3). "Poseidon2 over BN254 Fr (Recommended)". 32-byte BE,
+  version element 1, as in `notary-lang` S3.
+- S1-9 (`Q-S1-9`, R1). "Static obligations (Recommended)". One canonical
+  form per operation with static no-overflow and nonzero-divisor obligations
+  (`AddFits`, `MulFits`, nonzero `den`). The checker discharges them or the
+  program proves them. There is no runtime check and no runtime refusal.
+- S1-10 (`Q-S1-10`, T2). "RV64IM ELF64, SP1 v6.3.1 (Recommended)". Static
+  RV64IM ELF64 with 6 pinned syscalls (port of `notary-lang` S8).
+- S1-11 (`Q-S1-11`). "S0 to S13 as planned (Recommended)".
+- S1-12 (`Q-S1-12`, T2, follow-up to S1-4). The USER picked no label and
+  gave this text: "Please find and choose a post-quantum eligible proof
+  system." The choice below was made for the USER on 2026-12-07. The USER
+  can overrule it. The proof system is a transparent hash-based STARK:
+  - Constraint form: the single constraint IR of S6 over the BN254 scalar
+    field Fr (2-adicity 28). This is the field of the PLONKish printer and
+    of the Poseidon2 definition hash (S1-8). Only the field is used. The
+    BN254 curve is not used.
+  - Low-degree test: FRI on a Reed-Solomon code. Use a proximity threshold
+    below the Johnson bound and choose the query count from the resulting
+    concrete soundness bound. Counterexamples to the up-to-capacity
+    proximity-gap conjecture appear in ePrint 2025/2046 and ePrint 2026/782.
+  - Commitments and Fiat-Shamir: Keccak-256 Merkle trees with full 32-byte
+    digests. The kit has `src/keccak.c`, and the EVM has the `KECCAK256`
+    opcode.
+  - No trusted setup, no elliptic curve and no pairing. The verifier
+    bytecode uses `KECCAK256`, `MULMOD` and `ADDMOD`. It can use the modular
+    exponentiation precompile `0x05` for an inverse. It does not use the
+    BN254 precompiles `0x06`, `0x07` and `0x08`.
+  - Post-quantum soundness depends on the Reed-Solomon proximity bound,
+    the concrete FRI parameters, and the analysis of the Fiat-Shamir
+    transcript with Keccak-256 instantiating a quantum random oracle.
+    Collision resistance covers the binding of Merkle commitments.
+    See [Fiat-Shamir Security of FRI and Related SNARKs](https://eprint.iacr.org/2023/1071).
+  - Why a 254-bit field: one EVM word holds one field element, so one field
+    multiplication is one `MULMOD`. A 31-bit or 64-bit field needs
+    extension-field arithmetic in the verifier (a 2026 report on a WHIR EVM
+    verifier over a 31-bit field puts that at about two orders of magnitude
+    above `MULMOD`; not measured here). Definition hashes (S1-8) open in the
+    circuit without non-native arithmetic.
+  - Not chosen: WHIR (same hash-based family and fewer queries; reports give
+    1.9M to 5.6M gas for EVM verifiers of a 2^22 opening at 100 bits; newer
+    and less deployed; it can replace FRI later behind the same constraint
+    form), lattice-based systems (no EVM verifier precedent found), Ligero
+    and Brakedown (large proofs in calldata).
+  - Not known today, measured in S10: proof size, verifier gas, prover time
+    and prover peak RSS (limit 4 GB).
+
 ## 2. The reading of R1 on the tcc-evm-contract kit
 
 Port the `notary-lang` / `bylaw-lang` reading: total functions, structural
@@ -105,7 +186,8 @@ an untyped revert. Each entry has a static gas bound that `langc` prints in
 the ABI JSON. Running out of gas is a host limit, in the same class as
 memory exhaustion (like `EVAL_FUEL` and `EVAL_DEPTH` in `langc eval`, ruled
 host limits in `notary-lang` S2 `Q-S2-3`). The EVM encoding of the refusal
-arm at the entry boundary is `Q-S1-1` (FOR USER ATTENTION).
+arm is a `REVERT` that carries the typed refusal code and leaves state
+unchanged, permitted only at the entry boundary (S1-1).
 
 The `tcc-evm-contract` seed kit has trap paths today (already zero `INVALID`
 `0xfe` opcodes, but traps lower to `REVERT` with the 4-byte `Trap()`
@@ -137,7 +219,7 @@ R1 also applies to each target and each base type (reading):
 
 ## 3. The codebase database (R3)
 
-Reading, ruled in S1. Ports `notary-lang` S3 (`src/db/`, SQLite amalgamation
+Reading (S1-8 rules the hash function). Ports `notary-lang` S3 (`src/db/`, SQLite amalgamation
 `3.54.1` in `vendor/sqlite/`, built by TinyCC with
 `-DSQLITE_DISABLE_INTRINSIC`) plus the `errand-lang` S3 agent queries and a
 checker version key. One portable SQLite file (`trustee.db`, `--db PATH`),
@@ -154,7 +236,8 @@ checker version key. One portable SQLite file (`trustee.db`, `--db PATH`),
 
 - Hash input: canonical syntax tree (`langc fmt` form) with every reference
   replaced by its target hash and every inferred type resolved and stored.
-  Hash function: `Q-S1-8`.
+  Hash function: Poseidon2 over BN254 Fr, 32-byte BE, version element 1
+  (S1-8).
 - `langc add FILE`: parses, checks and commits in one transaction (`BEGIN
   IMMEDIATE` to `COMMIT`). Failure rolls back and prints one JSON fault
   naming the exact definition, contract or type constraint at fault; agents
@@ -189,12 +272,12 @@ monads and their duals, as Cubical Type Theory computes them (reading).
 - Paths: Cubical TT paths (`Path`, `PathP`, `I`, `transp`, `hcomp`, `Glue`)
   express domain laws (instrument equivalence, period additivity, causality,
   custody).
-- Kernel source (`Q-S1-7`): recommend porting the `notary-lang` S2 Cubical
-  TT kernel of today (ported from `rampart-lang` `b935f1a`).
+- Kernel source (S1-7): port the `notary-lang` S2 Cubical TT kernel of today
+  (ported from `rampart-lang` `b935f1a`).
 
 ## 5. The base signature (R4, draft)
 
-Reading. S1 rules each row. Source: `retainer-lang` `SPEC.md` sections 5 to
+Reading. `SPEC.md` holds the full signature. Source: `retainer-lang` `SPEC.md` sections 5 to
 7, plus governance types for R5.
 
 | Group | Types | Operations and laws |
@@ -241,23 +324,29 @@ and `docs/STATUS.md`, `Q-S9-1` to `Q-S9-4`):
   elitist argmax `govSelect` (lowest index tie-break), `GovProof`, and all 7
   codes (`GOV_MODEL_SIZE`, `GOV_MEM`, `GOV_LIMIT`, `GOV_MODEL_FMT`,
   `GOV_SCORER`, `GOV_PROOF`, `GOV_AMEND`).
-- **Amendment range** (`Q-S1-2`, FOR USER ATTENTION): recommend (a) one
+- **Amendment range** (S1-2): one
   mechanism: a candidate database transaction (R3) that repoints a name,
   where a policy amendment is the case where the name is the contract
   policy.
-- **Proof of inference and prover** (`Q-S1-3`, `Q-S1-4`, FOR USER
-  ATTENTION): `notary-lang` S6 and S9 perform satisfaction checking only
-  (`cir_check`, `build/sattool`, `build/govtool`), not cryptographic proof
-  generation. Proving the forward pass of a model up to 3 GB is not
-  practical with today's provers on this machine (4 GB cap per long run).
-  Plan: `langc` emits zkml Circuit IR for any admitted model, and the gate
-  proves or sat-checks a small fixture model only. Recommend proving
-  commitment + GA + admission before on-chain `amend` while keeping model
-  inference deterministic integer arithmetic that any party can re-run
-  against the commitment (`Q-S1-3` (a)), and using Groth16 over BN254
-  (precompiles `0x06`, `0x07`, `0x08`) with a pinned external prover where
-  `langc` emits the EVM verifier bytecode with the verifying key (`Q-S1-4`
-  (a)).
+- **Proof of inference and prover** (S1-3, S1-4, S1-12): `notary-lang` S6
+  and S9 perform satisfaction checking only (`cir_check`, `build/sattool`,
+  `build/govtool`), not cryptographic proof generation. `trustee-lang`
+  generates and verifies a proof:
+  - The `amend` entry stays closed until a full proof of the model
+    inference exists (S1-3). A proof of the commitment, the genetic
+    algorithm and the admission without the inference part does not open
+    `amend`. The policy stays at the last proven one (R5 rule 1).
+  - The prover is a C program in this repo, built by TinyCC (S1-4). There
+    is no external prover and no prover pin.
+  - The proof system is a transparent hash-based STARK (S1-12): FRI over
+    the BN254 scalar field Fr, Keccak-256 Merkle commitments, Keccak-256
+    Fiat-Shamir, no trusted setup, no elliptic curve and no pairing.
+    `langc` writes the EVM verifier bytecode for it (`KECCAK256`, `MULMOD`,
+    `ADDMOD`).
+  - Limit: each prover run obeys the 4 GB cap per long run. The gate proves
+    the run of a small fixture model in full. `langc` emits zkml Circuit IR
+    for any admitted model. When the full inference proof of a model does
+    not fit the machine, `amend` stays closed for that model.
 
 ## 7. Targets (T1, T2)
 
@@ -275,8 +364,8 @@ differential gate. Governance commands follow `notary-lang` S9: `langc
 | JS ES module | Run (T1) | `--esm OUT` | `BigInt` words, no `throw` (port `notary-lang` S5) | `build/esmtool` scan; Node agrees with `langc eval`, 0 mismatches |
 | PLONKish, AIR | Proof (T2) | `--plonkish OUT`, `--air OUT` | Single constraint IR, two JSON printers (BN254 Fr and Goldilocks; port `notary-lang` S6) | `cir_check` and `build/sattool` verify every grid witness |
 | RISC-V zkVM ELF | Proof (T2) | `--riscv OUT` | Static RV64IM ELF64 for SP1 ABI (`Q-S1-10`; port `notary-lang` S8) | `build/rvtool --check` and `--run` agree with `langc eval`, 0 mismatches |
-| zkml Circuit IR | Proof (T2) | `--zkml OUT` | Scorer forward pass in `zkml-lang` Circuit IR word stream (LLZK/Halo2/Plonky3 printers; port `zkml-lang`) | Emitted IR for small fixture scorer validates and matches integer `SCORER` v1 eval |
-| EVM verifier bytecode | Proof (T2) | `--verifier OUT` | On-chain BN254 verifier (`0x06`/`0x07`/`0x08`) with verifying key, gating `amend` (`Q-S1-4`) | Valid proof accepts `amend`; mutated proof or input refuses with policy unchanged |
+| zkml Circuit IR | Proof (T2) | `--zkml OUT` | Model forward pass (`SCORER` v1 `score` and, by the reading of S1-3, `NMOD` v1 `infer`) in `zkml-lang` Circuit IR word stream (LLZK/Halo2/Plonky3 printers; port `zkml-lang`) | Emitted IR for the small fixture model validates and matches the integer `SCORER` v1 and `NMOD` v1 eval |
+| EVM verifier bytecode | Proof (T2) | `--verifier OUT` | On-chain verifier of the in-repo STARK (FRI over BN254 Fr, Keccak-256 Merkle; `KECCAK256`, `MULMOD`, `ADDMOD`; no pairing precompile), gating `amend` (S1-3, S1-4, S1-12) | Valid full inference proof accepts `amend`; mutated proof or input, or a proof without the inference part, refuses with policy unchanged |
 
 ## 8. The agent surface (A1)
 
@@ -317,17 +406,34 @@ go-ahead (`Q-S1-6`).
 | S6 | PLONKish and AIR circuits (`--plonkish`, `--air`, port `notary-lang` S6 constraint IR + `cir_check` + `build/sattool`) | Every grid witness satisfies every constraint under `cir_check` and `build/sattool` |
 | S7 | RISC-V zkVM ELF (`--riscv`, port `notary-lang` S8 RV64IM ELF64 + `build/rvtool` + `build/rvchecktool`) | `build/rvtool --check` and `--run` agree with `langc eval`, 0 mismatches |
 | S8 | Autonomous governor, GA and `GovProof` (port `notary-lang` S9: `NMOD` v1, `SCORER` v1, SHA-256 DRBG, 7 `GOV_*` codes, `build/govtool`, `build/govchecktool`) | Seeded GA repeats bit for bit; bad amendment refuses; `GovProof` passes `sattool` and `govtool` |
-| S9 | zkml Circuit IR target (`--zkml`, port `zkml-lang` Circuit IR word stream and printers) for the scorer forward pass | Small fixture scorer Circuit IR validates and matches integer `SCORER` v1 eval |
-| S10 | EVM verifier bytecode (`--verifier`, BN254 `0x06`/`0x07`/`0x08`) and proof-gated `amend` contract entry | Valid proof updates policy history; invalid proof or input refuses with policy unchanged |
+| S9 | zkml Circuit IR target (`--zkml`, port `zkml-lang` Circuit IR word stream and printers) for the model forward pass (`SCORER` v1 `score` and `NMOD` v1 `infer`, S1-3) | Small fixture model Circuit IR validates and matches integer `SCORER` v1 and `NMOD` v1 eval |
+| S10 | In-repo STARK prover in C built by TinyCC (S1-4, S1-12: FRI over BN254 Fr, Keccak-256 Merkle, no setup), EVM verifier bytecode (`--verifier`) and the `amend` contract entry, closed without a full inference proof (S1-3). S10 can split into S10a (prover and native verifier) and S10b (verifier bytecode and `amend`) | Full inference proof of the fixture model run verifies natively and on chain and updates policy history; invalid proof or input, or a proof without the inference part, refuses with policy unchanged; prover peak RSS below 4 GB; proof size and verifier gas recorded |
 | S11 | Agent surface: `langc fmt`, `langc check --json`, `langc mcp` (TinyCC), `SKILL.md` (3 to 5 graded examples), final `AGENTS.md` and `README.md`, `docs/TOKENS.md` | `fmt` fixed point; MCP queries answer; token table reproducible |
 | S12 | Discovery and payment: `funding.json`, `llms.txt`, `.well-known/ai-donate.json`, `AGENTS.md` funding, `server.json`, `docs/openapi.yaml`, x402 endpoint, AgentFund spec, `docs/ROLLOUT.md` | Files validate; local 402 response carries price; outward steps staged for USER |
 | S13 | Close: final `docs/STATUS.md`, `docs/VALIDATION.md`, full cross-target gate, hand-off for USER public flip | Full `make check` exit 0 across all targets |
 
 ## 10. Open questions for S1
 
-Each question has a recommended answer `(a)`. S1 asks them as multiple
-choice in dialogs of at most 4 questions. `Q-S1-1` to `Q-S1-6` are FOR USER
-ATTENTION.
+Each question has a recommended answer `(a)`. S1 asked them as multiple
+choice in dialogs of at most 4 questions. `Q-S1-1` to `Q-S1-6` were FOR USER
+ATTENTION. Each question is RULED (2026-12-07). The table gives each answer,
+and section 1 ("The S1 rulings") gives its meaning. The question text below
+is the text of S0.
+
+| Question | Status | Answer |
+|---|---|---|
+| `Q-S1-1` | RULED | (a) |
+| `Q-S1-2` | RULED | (a) |
+| `Q-S1-3` | RULED | (b), not the recommended answer |
+| `Q-S1-4` | RULED | (c), not the recommended answer |
+| `Q-S1-5` | RULED | (a) |
+| `Q-S1-6` | RULED | (a) |
+| `Q-S1-7` | RULED | (a) |
+| `Q-S1-8` | RULED | (a) |
+| `Q-S1-9` | RULED | (a) |
+| `Q-S1-10` | RULED | (a) |
+| `Q-S1-11` | RULED | (a) |
+| `Q-S1-12` | RULED | USER text; the choice is a transparent hash-based STARK (S1-12) |
 
 - Q-S1-1 (R1, FOR USER ATTENTION). EVM encoding of the typed refusal arm.
   (a) A `REVERT` carrying the typed refusal code and leaving state unchanged
@@ -381,3 +487,8 @@ ATTENTION.
   Zero. (c) Neutral RV32IM ELF32 with a two-call I/O ABI.
 - Q-S1-11. Slice order. (a) S0 to S13 in the order of section 9. (b) The
   codebase database (S3) before the kernel port (S2).
+- Q-S1-12 (T2, follow-up to the `Q-S1-4` answer (c)). Proof system of the
+  in-repo C prover and of the EVM verifier bytecode. (a) Groth16 over BN254.
+  (b) PLONK with KZG. (c) Rule it at the prover slice. The USER gave text in
+  place of a label: "Please find and choose a post-quantum eligible proof
+  system." Section 1 (S1-12) records the choice.

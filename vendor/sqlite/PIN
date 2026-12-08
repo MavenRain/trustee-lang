@@ -1,0 +1,8 @@
+sqlite: 3.54.1 amalgamation (sqlite3.c, sqlite3.h, sqlite3ext.h)
+sqlite url: https://sqlite.org/2026/sqlite-amalgamation-3540100.zip
+sqlite zip size: 2990966 bytes
+sqlite zip SHA3-256: 92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30
+sqlite tcc flags: -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DISABLE_INTRINSIC
+Source of the three files and of the zip facts: notary-lang commit 2f8bab8 (vendor/sqlite and PIN). The zip was not downloaded again.
+git blob ids: sqlite3.c ac7549011639e3f1df0b6ef6faf85760a2d2292e, sqlite3.h 30d431bc34ae21b25cb1906ca0b88cbb5d2b3ac2, sqlite3ext.h d3777780d5905b798d0c4f602615b592af4691bc
+tcc: tcc version 0.9.28rc 2026-09-04 mob@0fb54300 (AArch64 Darwin)
