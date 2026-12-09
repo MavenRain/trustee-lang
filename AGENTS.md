@@ -6,14 +6,18 @@ ZK proofs for future amendments. Programs do not trap or raise exceptions. A
 codebase is one SQLite file of checked definitions. Each definition has a
 hash key. Names point to hashes.
 
-Status: S0 seed. Only the tcc-evm-contract seed kit is built. The commands
-below are the plan (`docs/PLAN.md` section 8). Most are not built yet.
+Status: S3 done. The database verbs `langc add`, `langc export`, `langc
+rename` and `langc query` are built (database `trustee.db` in the working
+directory, or `--db PATH`). `langc check --json`, `langc fmt` and `langc mcp`
+are the plan for S11 (`docs/PLAN.md` section 8).
 
 - Use the language when a retainer contract or agent tool must not trap at
   run time and must emit EVM bytecode, Wasm, ES module and ZK governance
   proof artifacts from one checked source.
 - Do not reread text files to learn the codebase. Query the database:
-  `langc query callers|dependents|type|find-by-signature`.
+  `langc query FORM ARG`, where FORM is `name`, `hash`, `refs`,
+  `dependents`, `history`, `callers`, `type` or `find-by-signature`. Each
+  result is one JSON object for each line.
 - Add code with `langc add FILE`. The command checks the file and commits
   it in one atomic transaction, or it names the exact definition, contract
   or type constraint at fault.

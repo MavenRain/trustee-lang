@@ -1,0 +1,3 @@
+def f : Unit := unit
+def g : Unit := f
+def h : Unit := g

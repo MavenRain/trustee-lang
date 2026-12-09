@@ -1,0 +1,4 @@
+-- A bound name must not hide a definition name (S3 U5).
+def x0 : Unit -> Unit := fun (u : Unit) => u
+def x1 : Unit -> Unit := fun (u : Unit) => x0 u
+def shadow : Unit -> Unit -> Unit := fun (a : Unit) (b : Unit) => x0 (x1 a)

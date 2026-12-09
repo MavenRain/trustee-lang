@@ -1,0 +1,4 @@
+def f : Unit := unit
+def g : Unit := f
+def p : Path Unit f unit := refl
+def h : Unit := g

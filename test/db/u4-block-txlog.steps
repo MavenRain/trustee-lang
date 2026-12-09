@@ -1,0 +1,7 @@
+# Blocked txlog insert rolls back the whole add (S3 U4).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+dump
+block-txlog
+add test/db/base.lang
+same-dump
+dump

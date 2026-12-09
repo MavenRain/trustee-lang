@@ -1,0 +1,3 @@
+-- Same as callee-a.lang with zeta renamed to eta (S3 U3).
+def eta : Unit -> Unit := fun (u : Unit) => u
+def alpha : Unit -> Unit := fun (u : Unit) => eta u

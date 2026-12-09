@@ -1,0 +1,9 @@
+# Unfolds copy on rehash: f2 rehashes u (0 calls); then a3 forces re-check of u and refuses (S3 U8).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/u8-unfold-base.lang
+add test/db/u8-unfold-f2.lang
+calls
+dump
+add test/db/u8-unfold-a3.lang
+same-dump
+calls

@@ -1,0 +1,9 @@
+# Gate fact 5, part 3: under checker B the hook rejects the closure definition k, so the commit is refused and the dump does not change (S3 U9).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/u9-base.lang
+dump
+checker 2222222222222222222222222222222222222222222222222222222222222222
+reject k
+add test/db/u9-f2.lang
+same-dump
+calls

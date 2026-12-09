@@ -1,0 +1,5 @@
+-- Same definitions as base.lang with renamed binders and different comments (S3 U3).
+def Bit : Type 0 := Sum Unit Unit
+def swap : Bit -> Bit := fun (v : Bit) => either (fun (w : Unit) => inr unit) (fun (z : Unit) => inl unit) v
+-- A comment that base.lang does not have.
+def pick : Bit -> Bit -> Bit := fun (p : Bit) (q : Bit) => p

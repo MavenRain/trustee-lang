@@ -1,0 +1,5 @@
+-- Canonical hash base fixture (S3 U3).
+def Bit : Type 0 := Sum Unit Unit
+-- swap exchanges the two points of Bit.
+def swap : Bit -> Bit := fun (b : Bit) => either (fun (u : Unit) => inr unit) (fun (u : Unit) => inl unit) b
+def pick : Bit -> Bit -> Bit := fun (x : Bit) (y : Bit) => x

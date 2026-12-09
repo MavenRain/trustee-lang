@@ -1,0 +1,13 @@
+-- Kit coverage fixture for words, Nat, List carriers, filter and builtin folds (S3 U3).
+def w1 : U256 := 7u
+def w2 : U256 := 0x08u
+def a1 : Addr := 0x00000000000000000000000000000000000000aa
+def n0 : Nat := 0
+def n1 : Nat := 258
+def l1 : List Unit := pure unit
+def m1 : List Unit := map (fun (u : Unit) => u) (cons unit nil)
+def b1 : List Unit := bind (cons unit nil) (fun (u : Unit) => cons u nil)
+def f1 : List Unit := filter (fun (u : Unit) => flagNo) (cons unit nil)
+def f2 : Option Unit := filter (fun (u : Unit) => flagYes) (some unit)
+def fn : Nat -> Unit := fun (n : Nat) => fold (fun (acc : Unit) => acc) unit n
+def fl : List Unit -> Unit := fun (xs : List Unit) => fold (fun (x : Unit) (acc : Unit) => acc) unit xs

@@ -1,0 +1,7 @@
+# Gate fact 5, part 2: a repoint of f under checker B re-checks g and h (rows of checker A) and their refs context j and k in one call (S3 U9).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/u9-base.lang
+checker 2222222222222222222222222222222222222222222222222222222222222222
+add test/db/u9-f2.lang
+calls
+dump

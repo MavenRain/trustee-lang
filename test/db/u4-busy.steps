@@ -1,0 +1,8 @@
+# Held write lock gives Busy at BEGIN IMMEDIATE with empty hash and name (S3 U4).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+dump
+hold
+add test/db/base.lang
+release
+same-dump
+dump

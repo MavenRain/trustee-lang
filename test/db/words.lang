@@ -1,0 +1,3 @@
+-- Two U256 words that differ only above bit 64 (S3 U3).
+def wHigh1 : U256 := 0x010000000000000001u
+def wHigh2 : U256 := 0x020000000000000001u

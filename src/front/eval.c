@@ -513,11 +513,37 @@ static const Value *env_lookup(Machine *m, const Env *env, uint32_t index) {
   return env->value;
 }
 
+/* Records a delta-unfold of program definition INDEX against the definition
+   currently under check at slot m->defs[m->def_count] (S3 U8). No repeats;
+   self is excluded because def_value checks index < m->def_count first. */
+static int unfold_note(Machine *m, uint32_t index) {
+  DefInfo *cur;
+  const UnfoldRec *r;
+  UnfoldRec *n;
+  if (!m->unfold_on || m->def_count > m->def_cap || m->defs[index].origin != ORIGIN_PROGRAM)
+    return 1;
+  cur = &m->defs[m->def_count];
+  for (r = cur->unfolds; r != NULL && r->def != index; r = r->next)
+    ;
+  if (r != NULL)
+    return 1;
+  n = arena_alloc(m->arena, sizeof *n);
+  if (n == NULL)
+    return oom(m) != NULL;
+  n->def = index;
+  n->next = cur->unfolds;
+  cur->unfolds = n;
+  cur->unfold_count++;
+  return 1;
+}
+
 const Value *def_value(Machine *m, uint32_t index) {
   DefInfo *d;
   if (index >= m->def_count)
     return internal(m, "an unknown definition");
   d = &m->defs[index];
+  if (!unfold_note(m, index))
+    return NULL;
   if (d->value == NULL)
     d->value = eval_core(m, NULL, d->body);
   return d->value;

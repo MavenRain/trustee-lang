@@ -1,0 +1,35 @@
+-- Guest coverage fixture for core kinds and op sub-tags (S3 U3).
+-- PLAM, PAPP, PATHP, i0, i1, ~i, /\, \/
+def p : Path Unit unit unit := fun (i : I) => unit
+def e0 : Unit := p @ i0
+def e1 : Unit := p @ i1
+def sq : PathP (fun (i : I) => Path Unit unit unit) p p := fun (i : I) => fun (j : I) => p @ ((~i /\ j) \/ (i /\ j))
+-- family, constructor, elim (family and builtin), fold, projection
+def two : Size := szS (szS sz0)
+def pred : Size -> Size := fun (s : Size) => elim (fun (t : Size) => Size) sz0 (fun (k : Size) (ih : Size) => k) s
+def eu : Unit -> Unit := fun (u : Unit) => elim (fun (x : Unit) => Unit) unit u
+def ev : Size -> Size := fun (s : Size) => fold sz0 (fun (r : Size) => szS r) s
+def pr : Empty -> Empty := fun (e : Empty) => emptyOf e
+-- Option and Sum carrier ops; FreeMon is the guest list
+def o1 : Option Unit := pure unit
+def o2 : Option Unit := map (fun (u : Unit) => u) (some unit)
+def o3 : Option Unit := bind (some unit) (fun (u : Unit) => none)
+def s1 : Sum Unit Unit := pure unit
+def s2 : Sum Unit Unit := map (fun (u : Unit) => u) (inr unit)
+def s3 : Sum Unit Unit := bind (inr unit) (fun (u : Unit) => inl unit)
+def l2 : FreeMon Unit := fmMap Unit Unit (fun (u : Unit) => u) (fmEta Unit unit)
+def l3 : FreeMon Unit := fmBind Unit Unit (fun (u : Unit) => fmCons Unit u (fmUnit Unit)) (fmEta Unit unit)
+-- Pi, lambda, application, Prod, Sigma, universe
+def idU : (x : Unit) -> Unit := fun (x : Unit) => x
+def ap : Unit := idU unit
+def pp : Prod Unit Unit := pair unit unit
+def fs : Unit := first pp
+def sn : Unit := second pp
+def sg : Sigma (x : Unit) (Path Unit x unit) := pack unit refl
+def wt : Unit := witness sg
+def pl : Path Unit (witness sg) unit := payload sg
+def Small : Type 1 := Type 0
+-- program ref, then domain items
+def twice : Unit -> Unit := fun (x : Unit) => idU (idU x)
+def back : Size := sizePred (szS sz0)
+def tr : Unit := transport Unit Unit refl unit

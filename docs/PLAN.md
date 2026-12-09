@@ -234,8 +234,10 @@ R1 also applies to each target and each base type (reading):
 
 Reading (S1-8 rules the hash function). Ports `notary-lang` S3 (`src/db/`, SQLite amalgamation
 `3.54.1` in `vendor/sqlite/`, built by TinyCC with
-`-DSQLITE_DISABLE_INTRINSIC`) plus the `errand-lang` S3 agent queries and a
-checker version key. One portable SQLite file (`trustee.db`, `--db PATH`),
+`-DSQLITE_DISABLE_INTRINSIC`) and adds a checker version key. Ruling
+`Q-S3-1`: all of `src/db/`, `test/dbtool.c` and `test/db/*.lang` start from
+`notary-lang` `215253e`; `errand-lang` `bf41526` is a read-only reference for
+the test rows of `callers`, `type` and `find-by-signature`. One portable SQLite file (`trustee.db`, `--db PATH`),
 `PRAGMA user_version = 1`, `PRAGMA foreign_keys = ON` verified on every open,
 1000 ms busy timeout (`Busy` fault).
 
@@ -243,21 +245,37 @@ checker version key. One portable SQLite file (`trustee.db`, `--db PATH`),
 |---|---|
 | `defs` | `hash` (key), `kind` (`term`, `type`, `test`, `contract`, `proof`), canonical syntax tree, resolved type hash (indexed for signature lookup) |
 | `refs` | `from_hash`, `to_hash`: one row for each reference |
+| `unfolds` | `from_hash`, `to_hash`: one row for each definition whose body the checker forced (`Q-S3-2`) |
 | `names` | `namespace`, `name`, `hash`: mutable name map; rename updates one row in O(1) time |
-| `checks` | `hash`, `checker_hash`, `kind` (`typed`, `test`, `contract`, `law`), verdict, cost (keyed by `checker_hash` so no work repeats unless the checker itself changes) |
+| `checks` | `hash`, `checker_hash`, `kind` (`typed`, `test`, `contract`, `law`), verdict, cost (key `(hash, kind)`; a re-check under a new `checker_hash` replaces the row, so no work repeats unless the checker itself changes) |
 | `txlog` | one row per commit: repointed names, new hashes, counts, optional `GovProof` reference |
 
-- Hash input: canonical syntax tree (`langc fmt` form) with every reference
-  replaced by its target hash and every inferred type resolved and stored.
+- Hash input: the canonical tree bytes of the checked core (encoding
+  version 1, not text) with every reference replaced by its target hash and
+  every inferred type resolved and stored. `langc fmt` (S11) prints the tree
+  with the S3 export printer, so a change of the text form cannot move a
+  hash. `checker_hash` (`Q-S3-3`) is the Poseidon2 hash of the checker
+  source files (`src/front/*.[ch]`, `src/db/tree.c`), made at build time.
   Hash function: Poseidon2 over BN254 Fr, 32-byte BE, version element 1
   (S1-8).
 - `langc add FILE`: parses, checks and commits in one transaction (`BEGIN
   IMMEDIATE` to `COMMIT`). Failure rolls back and prints one JSON fault
   naming the exact definition, contract or type constraint at fault; agents
   request further detail via `langc query`.
-- Same-type update: transitive dependents get new rows with new hashes and
-  stored types without repeating type checks. Affected tests, contracts and
-  proofs must still pass before commit.
+- Same-type update (`Q-S3-2`, unfold tracking): the checker records, for
+  each definition, the definitions whose body it forced (`unfolds`). A
+  dependent that forced no changed definition gets a rehash only (new row,
+  new hash, same verdict, no checker call). A dependent that forced one is
+  re-checked, and a failure refuses the commit. Affected tests, contracts
+  and proofs must still pass before commit.
+- Normal-form rule: a stored definition is sound at its stored normal-form
+  type, so a re-check checks the exported normal-form text. After a
+  re-check that keeps the hash, the old `unfolds` row stays.
+- Cone re-check (`Q-S3-4`): each definition in the transitive `refs`
+  closure of the added definitions must have an `ok` row for the current
+  `checker_hash`. A definition without one is re-checked in the same
+  transaction and its row is replaced. A failure refuses the commit with one
+  JSON fault. Rows outside the closure stay.
 - Type-changing update (including a shifted inferred return type): commit
   refuses until every affected dependent is updated and checked in the same
   transaction.
@@ -413,7 +431,7 @@ go-ahead (`Q-S1-6`).
 | S0 | Seed from `lang-template` `5265a2a` (`tcc-evm-contract`), `DESIGN.md`, `docs/PLAN.md`, draft `README.md` and `AGENTS.md`, private remote, sponsor flag | `make check` exit 0 on seed kit |
 | S1 | `Q-S1` rulings; fill `SPEC.md` and `probe/CAPABILITY.md`; SQLite amalgamation probe with TinyCC (port `notary-lang` S1 `2f8bab8`) | Probe builds under TinyCC and opens `trustee.db`; `make check` exit 0 |
 | S2 | Cubical TT kernel port (`notary-lang` S2 / `rampart-lang` `b935f1a`) + R1 checker (`REFUSE_TRAP`, `REFUSE_CELL`, core/eval trap removal in `u256`, `core.h`, `eval.c`, `check.c`) | Old trap tests refuse or return typed results; path laws pass |
-| S3 | Codebase database (port `notary-lang` S3 `src/db/` + `errand-lang` queries `callers`, `type`, `find-by-signature` + `checker_hash` on `checks`) | `export` then `add` gives identical hashes; O(1) rename; same-type rehash without re-check; type change blocks commit; `checker_hash` invalidation tested |
+| S3 | Codebase database (port `notary-lang` `215253e` `src/db/`, `test/dbtool.c` and `test/db/*.lang` (`Q-S3-1`); `errand-lang` `bf41526` is a read-only reference for the `callers`, `type` and `find-by-signature` test rows; `checker_hash` on `checks`; `unfolds` table) | `export` then `add` gives identical hashes; O(1) rename; same-type rehash without re-check; type change blocks commit; `checker_hash` invalidation tested |
 | S4 | Base signature from `retainer-lang` `SPEC.md` (no ballot/Kan primitives) with trap-free EVM lowering and entries (`ir.h`, `lower.c`, `evm.h`, `evm.c` trap paths replaced; ERC-20 `Sum`; static gas bounds) | Instrument equivalence, period additivity, custody and `REFUSE_HISTORY_WRITE` pass; zero `INVALID` and zero `Trap()` `0xae96083a` |
 | S5 | Run targets (T1): EVM bytecode (`--evm`), Wasm module (`--wasm`, port `notary-lang` S2/S5 + `build/notraptool`), JS ES module (`--esm`, port `notary-lang` S5 + `build/esmtool`) + differential gate | Opcode and no-`throw` scans pass; 4-way grid (`eval`, EVM, Wasm, ESM) has 0 mismatches |
 | S6 | PLONKish and AIR circuits (`--plonkish`, `--air`, port `notary-lang` S6 constraint IR + `cir_check` + `build/sattool`) | Every grid witness satisfies every constraint under `cir_check` and `build/sattool` |
@@ -429,7 +447,11 @@ Status 2026-12-08: S0, S1 and S2 are done. S2 used `mandate-lang` `9a1fc6c`
 as the front-end base and added the `notary-lang` `1bcab14` trap-removal and
 S1-9 layer (`Q-S2-4`, `Q-S2-5`). S2 gate: `make check` exit 0 (191 check
 refusals, 171 evals, 75 EVM chain steps, 32 emit execution regressions) and
-33 of 33 mutants killed. Next: S3.
+33 of 33 mutants killed.
+
+Status 2026-12-09: S3 is done (units U1 to U10, rulings `Q-S3-1` to
+`Q-S3-4`). S3 gate: `make check` exit 0 with `db: 61 checks` (gate facts 1
+to 5) and 57 of 57 mutants killed. Next: S4.
 
 ## 10. Open questions for S1
 

@@ -1,0 +1,5 @@
+-- Same body at two declared types must give two definition hashes (S3 U3).
+def n1 : Option Unit := none
+def n2 : Option Size := none
+def k1 : Unit -> Option Unit := fun (u : Unit) => none
+def k2 : Unit -> Option Size := fun (u : Unit) => none

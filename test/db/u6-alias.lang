@@ -1,0 +1,4 @@
+-- S3 U6 fixture: 2 names for 1 hash, plus 1 dependent (Row 38).
+def dupA : Unit -> Unit := fun (u : Unit) => u
+def dupB : Unit -> Unit := fun (u : Unit) => u
+def callDup : Unit -> Unit := fun (u : Unit) => dupB u

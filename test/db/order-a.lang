@@ -1,0 +1,3 @@
+-- Two independent definitions in order first, second (S3 U3).
+def firstDef : Unit -> Unit := fun (u : Unit) => u
+def secondDef : Sum Unit Unit := inl unit

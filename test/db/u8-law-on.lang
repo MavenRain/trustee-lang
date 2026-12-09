@@ -1,0 +1,1 @@
+def a : Enc Unit -> Trunc1 Unit := fun (c : Enc Unit) => observe Unit c

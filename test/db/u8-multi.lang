@@ -1,0 +1,2 @@
+def f : Sum Unit Unit := inl unit
+def m : Prod (Sum Unit Unit) (Sum Unit Unit) := pair f f

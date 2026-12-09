@@ -1,0 +1,4 @@
+# Callee and caller: dump has refs rows and names rows (S3 U4).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/callee-a.lang
+dump

@@ -1,0 +1,7 @@
+# Two adds of one file: line 2 has zero counts, same-dump, txlog 2 (S3 U4).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/base.lang
+dump
+add test/db/base.lang
+same-dump
+dump

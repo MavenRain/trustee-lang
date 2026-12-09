@@ -1,0 +1,4 @@
+-- S3 U7 fixture: 3-definition chain (c uses b, b uses a) with a type that has a domain alias (isProp Unit).
+def a : ((x : Unit) -> (y : Unit) -> Path Unit x y) -> Unit := fun (p : (x : Unit) -> (y : Unit) -> Path Unit x y) => unit
+def b : ((x : Unit) -> (y : Unit) -> Path Unit x y) -> Unit := fun (p : (x : Unit) -> (y : Unit) -> Path Unit x y) => a p
+def c : ((x : Unit) -> (y : Unit) -> Path Unit x y) -> Unit := fun (p : (x : Unit) -> (y : Unit) -> Path Unit x y) => b p

@@ -1,0 +1,3 @@
+def x0 : Unit -> Unit := fun (x2 : Unit) => x2
+def x1 : Unit -> Unit := fun (x2 : Unit) => x0 x2
+def shadow : Unit -> Unit -> Unit := fun (x2 : Unit) => fun (x3 : Unit) => x0 (x1 x2)

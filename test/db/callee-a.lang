@@ -1,0 +1,3 @@
+-- Callee before caller: renaming zeta must keep the alpha hash (S3 U3).
+def zeta : Unit -> Unit := fun (u : Unit) => u
+def alpha : Unit -> Unit := fun (u : Unit) => zeta u

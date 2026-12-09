@@ -48,5 +48,10 @@ usage: langc [--kit] check PROG
        langc [--kit] ir PROG
        langc [--kit] abi PROG [--text]
        langc [--kit] build PROG [-o OUT] [--runtime]
+       langc [--kit] [--db PATH] add PROG
+       langc [--kit] [--db PATH] export DIR
+       langc [--kit] [--db PATH] rename OLD NEW
+       langc [--kit] [--db PATH] query FORM ARG
 --kit: the kit mode, the trusted test scope of the kit gate
+--db: the codebase database (default trustee.db in the cwd)
 exit 2

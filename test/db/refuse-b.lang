@@ -1,0 +1,3 @@
+-- Repoint refusal fixture: new omega before zeta with a new body, no alpha (S3 U4).
+def omega : Unit := unit
+def zeta : Unit -> Unit := fun (u : Unit) => unit

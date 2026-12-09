@@ -1,0 +1,6 @@
+-- Print forms: nested application, path lambda at a head, left arrow (S3 U5).
+def idf : Unit -> Unit := fun (u : Unit) => u
+def nest : Unit -> Unit := fun (u : Unit) => idf (idf u)
+def larrow : (Unit -> Unit) -> Unit := fun (f : Unit -> Unit) => f unit
+def rarrow : Unit -> Unit -> Unit := fun (a : Unit) (b : Unit) => a
+def phead : Unit := (fun (i : I) => unit) @ i0

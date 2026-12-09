@@ -1,0 +1,7 @@
+# Re-check refusal: q forces f in its term; f3 breaks q and rolls back (S3 U8).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/u8-baseq.lang
+dump
+add test/db/u8-f3.lang
+same-dump
+calls

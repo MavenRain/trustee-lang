@@ -11,7 +11,10 @@ bytecode, Wasm module, JS ES module, PLONKish/AIR circuits, RISC-V zkVM ELF,
 zkml Circuit IR and EVM verifier bytecode.
 
 It comes from lang-template with the tcc-evm-contract host (TinyCC). Status:
-S0 seed. Only the tcc-evm-contract seed kit is built. `docs/PLAN.md` holds
+S3 done. S1 filled the specification and the host probe, S2 ported the
+Cubical TT kernel, and S3 built the SQLite codebase database (`langc
+--db PATH add|export|rename|query`, 6 tables, Poseidon2 hashes and a
+build-time `checker_hash`). `docs/PLAN.md` holds
 the rulings, the slices and the open questions.
 
 ## When to use trustee-lang (draft)
@@ -36,3 +39,8 @@ the rulings, the slices and the open questions.
 - `docs/STATUS.md` and `docs/VALIDATION.md`: the status and the gate results.
 - `docs/host/README.md`: how to build and test the host kit, and how to
   replace the sample domain in `domain/`.
+- `src/db/`: the codebase database (S3): the Poseidon2 hash, the canonical
+  tree encoder, the store, the export printer and the 8 query forms. The
+  schema DDL is in `src/db/schema.h`.
+- `test/dbtool.c` and `test/db/`: the database test tool (`build/dbtool`)
+  and its step files, fixtures and expected outputs.

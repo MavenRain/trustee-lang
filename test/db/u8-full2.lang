@@ -1,0 +1,4 @@
+def f : Sum Unit Unit := inl (first (pair unit unit))
+def g : Sum Unit Unit := f
+def p : Path (Sum Unit Unit) f (inl unit) := refl
+def h : Sum Unit Unit := g

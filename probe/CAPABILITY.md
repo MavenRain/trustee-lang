@@ -262,3 +262,19 @@ has no proof (rule R2)` (L428). A file without axioms (`in/one.lang`) prints
    with `-DSQLITE_DISABLE_INTRINSIC` and enforces `PRAGMA foreign_keys = ON`
    and `checks.checker_hash` (SQLite section). Slice S3 builds `src/db/` on
    this vendored amalgamation.
+
+## SQLite codebase database (S3)
+
+S3 is done. From S3 U2, `probe/sqlite-probe.c` and `src/db/db.c` use one
+DDL text (`src/db/schema.h`) with 6 tables: `defs`, `refs`, `unfolds`,
+`names`, `checks` and `txlog`. The probe line is `PROBE OK sqlite 3.54.1
+tables 6 defs 1 foreign_keys 1`. The `checks` key is `(hash, kind)`, and
+`checker_hash` is a 32-byte column with a CHECK, so a re-check under a new
+checker replaces the row. `txlog` has a nullable `gov_proof` column for S8.
+The S1 text above records the 5-table probe of S1.
+
+- `build/langc` links the same TinyCC-built `build/probe/sqlite3.o` and
+  adds the verbs `add`, `export`, `rename` and `query` (`--db PATH`).
+- `build/checkerhashtool` writes `build/checker_hash.h` at build time.
+- `build/dbtool` runs the database step files; `test/gate.sh` gives `db: 61
+  checks`.

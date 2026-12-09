@@ -1,0 +1,5 @@
+# Normal-form rule: p has a stored normal-form type with no ref to f, so f3 passes (S3 U8).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/u8-base.lang
+add test/db/u8-f3.lang
+calls

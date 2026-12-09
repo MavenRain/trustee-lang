@@ -1,0 +1,7 @@
+# Law-only channel: a becomes law-only; b has no unfold of a, is re-checked and refused (S3 U8).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/u8-law-base.lang
+dump
+add test/db/u8-law-on.lang
+same-dump
+calls

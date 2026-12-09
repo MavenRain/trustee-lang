@@ -4647,6 +4647,10 @@ static void checker_reset(Checker *c, size_t index, const char *name) {
   c->fold_targets = NULL;
   c->elim_motive = NULL;
   c->m->def = name;
+  if (c->m->def_count <= c->m->def_cap) {
+    c->m->defs[c->m->def_count].unfolds = NULL;
+    c->m->defs[c->m->def_count].unfold_count = 0u;
+  }
 }
 
 /* A declaration that a cofamily elaborates to: a fresh context, then rule
@@ -4779,13 +4783,17 @@ int check_program(Arena *arena, const DeclList *decls, Machine *m, Diag *diag, C
   c.m = m;
   c.decls = decls;
   c.mode = mode;
+  m->unfold_on = 1;
   for (i = 0; i < decls->count; i++) {
     checker_reset(&c, i, decls->items[i].name);
-    if (!check_decl(&c, &decls->items[i]))
+    if (!check_decl(&c, &decls->items[i])) {
+      m->unfold_on = 0;
       return 0;
+    }
     /* The other sorts of a block are checked with its first sort (S6). */
     i += decls->items[i].kind == DECL_FAMILY && decls->items[i].block_count > 1u ? decls->items[i].block_count - 1u : 0u;
   }
+  m->unfold_on = 0;
   m->def = NULL;
   return 1;
 }

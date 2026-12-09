@@ -1,0 +1,6 @@
+def f : Sum Unit Unit := inl unit
+def k : Unit := unit
+def j : Unit := k
+def g : Prod (Sum Unit Unit) Unit := pair f j
+def h : Prod (Sum Unit Unit) Unit := g
+def u : Sum Unit Unit := inr unit

@@ -314,6 +314,12 @@ typedef struct {
   int sealed;
 } FamilyInfo;
 
+/* One definition whose value a check forced (S3 U8), newest first. */
+typedef struct UnfoldRec {
+  uint32_t def;
+  const struct UnfoldRec *next;
+} UnfoldRec;
+
 typedef struct {
   const char *name;
   Origin origin;
@@ -323,6 +329,10 @@ typedef struct {
   /* A law-only def (S5, rule O7): a `law def` of the domain, or a guest def
      that uses one outside a Trunc1 argument. */
   int law_only;
+  /* Program definitions whose value was forced during the check of this
+     definition (S3 U8), newest first, with no repeats and no self. */
+  const UnfoldRec *unfolds;
+  uint32_t unfold_count;
 } DefInfo;
 
 /* The checked program and the evaluation state. No global state: every
@@ -348,6 +358,7 @@ typedef struct {
   /* Each Glue that a true key reduced, newest first. transp at Glue reads
      them to get A, phi and sys at an end. */
   const struct GlueRec *glue_recs;
+  int unfold_on; /* 1 inside the check_program loop (S3 U8) */
 } Machine;
 
 /* One Glue that a true key reduced. OUT is the result, a fresh copy of the

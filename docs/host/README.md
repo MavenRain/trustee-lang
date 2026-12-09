@@ -285,4 +285,8 @@ The other refusals of `langc build` (exit 1, no output):
 - `build/langc build FILE [-o OUT] [--runtime]` writes the creation code (with `--runtime`, the runtime code: the dispatcher and the entry blocks) as one line of lowercase hex. Refer to `## EVM output (slice K4)`.
 - `build/asmtool`: the assembler self-test. `build/asmtool runtime|creation|abi` writes the test program or its ABI line. `build/asmtool mock` writes the runtime of the mock ERC-20 token for `test/mock.sh`.
 
+- `build/langc [--db PATH] add PROG`, `export DIR`, `rename OLD NEW` and `query FORM ARG`: the codebase database verbs of S3 (`SPEC.md` section 2). The default database is `trustee.db` in the working directory. The schema has 6 tables (`defs`, `refs`, `unfolds`, `names`, `checks`, `txlog`); the DDL is in `src/db/schema.h`.
+- `build/checkerhashtool header . build/checker_hash.h`: writes the build-time `checker_hash` (the Poseidon2 hash of `src/front/*.c`, `src/front/*.h` and `src/db/tree.c`). `build/langc` includes the header.
+- `build/dbtool steps FILE PATH`: runs the step file `test/db/NAME.steps` on the database `PATH` in one process. `test/gate.sh` compares its output with `test/db/NAME.out` and prints `db: 61 checks`.
+
 The tool versions and the test path for K4 are in `docs/CAPABILITY.md`.

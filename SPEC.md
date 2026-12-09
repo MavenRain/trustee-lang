@@ -72,20 +72,58 @@ From slice S3, the primary unit is one portable SQLite codebase database
 `PRAGMA user_version = 1` and `PRAGMA foreign_keys = ON` verified on every
 open (`docs/PLAN.md` section 3):
 
-- Tables: `defs` (32-byte hash primary key, `kind`, canonical syntax tree,
-  resolved `type_hash`), `refs` (`from_hash`, `to_hash`), `names`
-  (`namespace`, `name`, `hash`), `checks` (`hash`, 32-byte `checker_hash`,
-  `kind`, `verdict`, `cost`; primary key `(hash, checker_hash, kind)`), and
-  `txlog` (repointed names, new hashes, counts, optional `GovProof`
-  reference).
-- Definition hash (S1-8): Poseidon2 over BN254 Fr, 32-byte big-endian,
-  version element 1, over the canonical syntax tree with references
-  replaced by target hashes and inferred types resolved.
-- Database verbs: `langc add FILE` (atomic `BEGIN IMMEDIATE` to `COMMIT`;
-  rollback with JSON fault on error), `langc export DIR` (round-trip to the
-  same hashes), `langc rename OLD NEW` (O(1) metadata update), and `langc
-  query` (`name`, `hash`, `refs`, `callers`, `dependents`, `type`,
-  `find-by-signature`, `history`).
+- Tables (6, one DDL text in `src/db/schema.h` for `src/db/db.c` and
+  `probe/sqlite-probe.c`): `defs` (32-byte hash primary key, `kind`,
+  canonical tree bytes, resolved `type_hash`, index `defs_type`), `refs`
+  (`from_hash`, `to_hash`), `unfolds` (`from_hash`, `to_hash`: the
+  definitions whose body the checker forced), `names` (`namespace`, `name`,
+  `hash`), `checks` (`hash`, 32-byte `checker_hash`, `kind`, `verdict`,
+  `cost`; primary key `(hash, kind)`, so a re-check replaces the row), and
+  `txlog` (`verb`, names, repointed names, new hashes, counts, nullable
+  `gov_proof` that S8 fills).
+- Definition hash (S1-8): Poseidon2 over BN254 Fr (t = 3, RF = 8, RP = 56),
+  32-byte big-endian, version element 1, over the canonical tree bytes of
+  the checked core (encoding version 1). A reference to a program
+  definition is its 32-byte hash. Binder names, spans and comments are not
+  in the bytes. `type_hash` is the hash of the quoted type, and the def
+  hash is the hash of the term bytes followed by `type_hash`. Thus
+  alpha-equal bodies at one type have one hash.
+- `checker_hash` (`Q-S3-3`): the Poseidon2 hash of the bytes of the checker
+  source files (`src/front/*.c`, `src/front/*.h`, `src/db/tree.c`).
+  `build/checkerhashtool` writes it at build time into
+  `build/checker_hash.h`. `langc` has no option to change it; only
+  `build/dbtool` can give a different value.
+- Database verbs (`langc [--kit] [--db PATH] VERB`, default `trustee.db` in
+  the working directory): `add PROG` (one `BEGIN IMMEDIATE` to `COMMIT`
+  transaction; a failure rolls back and prints one JSON fault line with
+  `fault`, `hash`, `name`, `constraint` and `kind`), `export DIR` (text
+  views; `add` reads them back to the same hashes), `rename OLD NEW` (1
+  `names` row changes), and `query FORM ARG` (`name`, `hash`, `refs`,
+  `dependents`, `history`, `callers`, `type`, `find-by-signature`; one JSON
+  object for each line). Database faults are `Busy`, `Full` and `Corrupt`.
+- Update rule (`Q-S3-2`). The checker records, for each definition, the
+  definitions whose body it forced (`unfolds`). C is the set of old hashes
+  that the file repoints. The store walks the dependents of C in dependency
+  order, and C grows with each dependent that gets a new hash. A dependent
+  whose `unfolds` rows meet C is re-checked; a failure refuses the commit.
+  Each other dependent gets a rehash only: the stored bytes with the
+  references rewritten, a new `defs` row, the same verdict and no checker
+  call. A type change of a definition is refused while a direct dependent
+  of it is not in the same file.
+- Normal-form rule. A stored definition is sound at its stored normal-form
+  type, so a re-check checks the exported normal-form text. A re-checked
+  type is the stored normal form, so its hash cannot change; the
+  `store_type_channel` path in `src/db/store.c` stays only as a guard. After
+  a re-check that keeps the hash, the old `unfolds` row stays and no row to
+  the new hash is added. This agrees with the normal-form rule.
+- Stale-row rule (`Q-S3-4`). Each definition in the transitive `refs`
+  closure of the added definitions must have an `ok` row for the current
+  `checker_hash`. A definition without one is re-checked in the same
+  transaction and its row is replaced. A failure refuses the commit with
+  one JSON fault. Rows outside the closure keep their old `checker_hash`.
+- Fuel. The checker has one fuel budget for each `check_program` call, not
+  one for each definition. Thus a re-check of a part of a program can pass
+  where the full check gives `EVAL_FUEL`, or the reverse.
 
 ## 3. Type formers
 
@@ -323,7 +361,8 @@ is the reference evaluator for differential checks.
   with `-DSQLITE_DISABLE_INTRINSIC`).
 - **Probe facts setting design (`probe/CAPABILITY.md`)**:
   - `langc` takes one file and has no `import`; S3 moves the unit to
-    `trustee.db` (section 2).
+    `trustee.db` (section 2). S3 is done: `langc add` commits the
+    definitions of one file into the database.
   - `Nat` (u64) and `U256` (256-bit) arithmetic currently trap on overflow
     and division by zero, and EVM emits `Trap()` `0xae96083a`; S2 and S4
     remove all traps (sections 1 and 4).
@@ -337,7 +376,9 @@ is the reference evaluator for differential checks.
   - No `Path` in seed kit; S2 ports the Cubical TT kernel (section 9).
   - SQLite `3.54.1` builds under TinyCC in 0.234 s / 14.4 MB peak RSS and
     passes `PRAGMA foreign_keys = ON` and `checks.checker_hash` controls
-    (`PROBE OK sqlite 3.54.1 tables 5 defs 1 foreign_keys 1`).
+    (`PROBE OK sqlite 3.54.1 tables 5 defs 1 foreign_keys 1`). From S3 U2
+    the probe uses the 6-table DDL of `src/db/schema.h` and prints
+    `tables 6`.
 - **Compiler and gate checks**: `make check` runs `tcc -std=c99 -Wall
   -Werror`, `clang -std=c99 -Wall -Wextra -Wswitch-enum -Werror`, all kit
   shell and C gates (examples, parse/check/lower/run/build/dispatch/evm/
@@ -442,4 +483,11 @@ has the minimal bridge of `Q-S2-3` (`IR_OP_ADD_CARRY`, `IR_OP_MUL_CARRY`).
 refusals, 16 kit-only refusals, 171 evals, 75 EVM chain steps and 32 emit
 execution regressions. A mutation check of 33 mutants in
 `src/front/check.c`, `src/front/eval.c`, `src/lower.c` and `src/evm.c`
-killed 33 of 33. Next: S3 (SQLite codebase database).
+killed 33 of 33.
+
+S3 is done (2026-12-09): the SQLite codebase database (section 2) with
+`langc --db PATH` verbs `add`, `export`, `rename` and `query`, the 6-table
+schema, Poseidon2 definition hashes, the build-time `checker_hash`, the
+update rule with unfold tracking and the stale-row rule. `make check` gives
+exit 0 with `db: 61 checks`. A mutation check of 57 mutants (U2 to U9) in
+`src/db/` and `src/front/` killed 57 of 57. Next: S4 (base signature).

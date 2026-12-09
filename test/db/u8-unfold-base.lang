@@ -1,0 +1,3 @@
+def a : Sum Unit Unit := inl unit
+def f : Sum Unit Unit := inr unit
+def u : Prod (Sum Unit Unit) (Path (Sum Unit Unit) (inl unit) (inl unit)) := pair f (fun (i : I) => a)

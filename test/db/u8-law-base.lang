@@ -1,0 +1,2 @@
+def a : Enc Unit -> Trunc1 Unit := fun (c : Enc Unit) => trunc1 Unit unit
+def b : Prod (Enc Unit -> Trunc1 Unit) Unit := pair a unit

@@ -1,0 +1,7 @@
+# Repoint with a dependent: alpha is rehashed with no checker call (S3 U8); same-dump gives diff.
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/callee-a.lang
+dump
+add test/db/refuse-b.lang
+same-dump
+dump

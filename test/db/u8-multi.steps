@@ -1,0 +1,5 @@
+# Multi-ref rehash: m refers to f twice with no unfold; both refs rewrite with 0 calls (S3 U8).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/u8-multi.lang
+add test/db/u8-f2.lang
+calls

@@ -15,20 +15,34 @@ BUILD_TOOL = test/buildtool.c $(TARGET)
 LOWER_TOOL = test/lowertool.c $(FRONT) $(TARGET)
 EVM_TOOL = test/evmtool.c src/asm.c src/keccak.c
 EMIT_TOOL = test/emittool.c $(filter-out src/evm.c,$(TARGET))
-HEADERS = $(wildcard src/*.h src/front/*.h)
+DB_SRC = src/db/fr.c src/db/poseidon2.c src/db/db.c src/db/tree.c src/db/store.c src/db/export.c src/db/query.c
+DB_OBJ = build/db/fr.o build/db/poseidon2.o build/db/db.o build/db/tree.o build/db/store.o build/db/export.o build/db/query.o
+DB_TOOL = test/dbtool.c $(DB_SRC) $(FRONT)
+# The checker hash of S3 U4 (design D-8): build/checkerhashtool writes
+# build/checker_hash.h from the files of CHECKER_FILES.
+CHECKER_TOOL = src/db/checkerhashtool.c src/db/fr.c src/db/poseidon2.c
+CHECKER_FILES = $(wildcard src/front/*.c src/front/*.h) src/db/tree.c
+HEADERS = $(wildcard src/*.h src/front/*.h src/db/*.h)
 # The SQLite amalgamation probe of slice S1. PIN gives the SQLite version.
 SQLITE_FLAGS = -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DISABLE_INTRINSIC
 
 .PHONY: build check check-clang clean probe-sqlite
 
-build: build/langc build/asmtool build/fronttool build/runtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool build/pathtool
+build: build/langc build/asmtool build/fronttool build/runtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool build/pathtool build/dbtool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
 	$(TCC) -run gen/embed.c domain/domain.lang build/domain.c
 
-build/langc: $(SRC) $(HEADERS) build/domain.c
-	$(TCC) $(CFLAGS) -o build/langc $(SRC) build/domain.c
+build/checkerhashtool: $(CHECKER_TOOL) $(HEADERS)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/checkerhashtool $(CHECKER_TOOL)
+
+build/checker_hash.h: build/checkerhashtool $(CHECKER_FILES)
+	build/checkerhashtool header . build/checker_hash.h
+
+build/langc: $(SRC) $(HEADERS) build/domain.c build/checker_hash.h $(DB_OBJ) build/probe/sqlite3.o
+	$(TCC) $(CFLAGS) -Ivendor/sqlite -Ibuild -o build/langc $(SRC) build/domain.c $(DB_OBJ) build/probe/sqlite3.o
 
 build/asmtool: $(TOOL) $(HEADERS)
 	mkdir -p build
@@ -68,8 +82,16 @@ build/probe/sqlite3.o: vendor/sqlite/sqlite3.c vendor/sqlite/sqlite3.h
 	mkdir -p build/probe
 	$(TCC) $(SQLITE_FLAGS) -c -o build/probe/sqlite3.o vendor/sqlite/sqlite3.c
 
-build/probe/sqlite-probe: probe/sqlite-probe.c build/probe/sqlite3.o
+build/probe/sqlite-probe: probe/sqlite-probe.c src/db/schema.h build/probe/sqlite3.o
 	$(TCC) $(CFLAGS) -Ivendor/sqlite -o build/probe/sqlite-probe probe/sqlite-probe.c build/probe/sqlite3.o
+
+build/db/%.o: src/db/%.c $(HEADERS) vendor/sqlite/sqlite3.h
+	mkdir -p build/db
+	$(TCC) $(CFLAGS) -Ivendor/sqlite -c -o $@ $<
+
+build/dbtool: test/dbtool.c $(DB_OBJ) $(FRONT) $(HEADERS) build/domain.c build/probe/sqlite3.o build/checker_hash.h
+	mkdir -p build
+	$(TCC) $(CFLAGS) -Ivendor/sqlite -Ibuild -o build/dbtool test/dbtool.c $(DB_OBJ) $(FRONT) build/domain.c build/probe/sqlite3.o
 
 probe-sqlite: build/probe/sqlite-probe
 	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/trustee-sqlite.XXXXXXXX") || exit; \
@@ -78,8 +100,8 @@ probe-sqlite: build/probe/sqlite-probe
 	printf '%s\n' "$$out"; \
 	case "$$out" in "PROBE OK "*" foreign_keys 1") ;; *) exit 1 ;; esac
 
-check-clang: build/domain.c
-	$(CC) $(CLANG_FLAGS) $(SRC) build/domain.c
+check-clang: build/domain.c build/checker_hash.h
+	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite -Ibuild $(SRC) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(TOOL)
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
 	$(CC) $(CLANG_FLAGS) $(PATH_TOOL)
@@ -90,8 +112,10 @@ check-clang: build/domain.c
 	$(CC) $(CLANG_FLAGS) $(EMIT_TOOL)
 	$(CC) $(CLANG_FLAGS) $(EVM_TOOL)
 	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite probe/sqlite-probe.c
+	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite -Ibuild $(DB_TOOL) build/domain.c
+	$(CC) $(CLANG_FLAGS) $(CHECKER_TOOL)
 
-check: build/langc build/asmtool build/fronttool build/runtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool build/pathtool build/probe/sqlite-probe check-clang
+check: build/langc build/asmtool build/fronttool build/runtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool build/pathtool build/probe/sqlite-probe check-clang build/dbtool
 	sh test/gate.sh
 	sh test/run.sh
 	sh test/asm.sh

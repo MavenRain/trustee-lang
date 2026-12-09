@@ -1,0 +1,5 @@
+# Gate fact 3: same-type update of f rehashes g and h and re-checks p once (S3 U8).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/u8-base.lang
+add test/db/u8-f2.lang
+calls

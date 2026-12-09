@@ -1,0 +1,1 @@
+def a : Sum Unit Unit := inr unit

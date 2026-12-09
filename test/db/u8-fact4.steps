@@ -1,0 +1,10 @@
+# Gate fact 4: type change of f alone or with 1 of 2 direct dependents refuses; all passes (S3 U8).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/u8-base.lang
+dump
+add test/db/u8-f4.lang
+same-dump
+add test/db/u8-f4fgh.lang
+same-dump
+add test/db/u8-f4all.lang
+calls

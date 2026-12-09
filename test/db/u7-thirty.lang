@@ -1,0 +1,31 @@
+-- S3 U7 fixture: 30 definitions for the large-database rename change-count check.
+def d01 : Unit -> Unit := fun (u : Unit) => u
+def d02 : Unit -> Unit := fun (u : Unit) => d01 u
+def d03 : Unit -> Unit := fun (u : Unit) => d02 u
+def d04 : Unit -> Unit := fun (u : Unit) => d03 u
+def d05 : Unit -> Unit := fun (u : Unit) => d04 u
+def d06 : Unit -> Unit := fun (u : Unit) => d05 u
+def d07 : Unit -> Unit := fun (u : Unit) => d06 u
+def d08 : Unit -> Unit := fun (u : Unit) => d07 u
+def d09 : Unit -> Unit := fun (u : Unit) => d08 u
+def d10 : Unit -> Unit := fun (u : Unit) => d09 u
+def d11 : Unit -> Unit := fun (u : Unit) => d10 u
+def d12 : Unit -> Unit := fun (u : Unit) => d11 u
+def d13 : Unit -> Unit := fun (u : Unit) => d12 u
+def d14 : Unit -> Unit := fun (u : Unit) => d13 u
+def d15 : Unit -> Unit := fun (u : Unit) => d14 u
+def d16 : Unit -> Unit := fun (u : Unit) => d15 u
+def d17 : Unit -> Unit := fun (u : Unit) => d16 u
+def d18 : Unit -> Unit := fun (u : Unit) => d17 u
+def d19 : Unit -> Unit := fun (u : Unit) => d18 u
+def d20 : Unit -> Unit := fun (u : Unit) => d19 u
+def d21 : Unit -> Unit := fun (u : Unit) => d20 u
+def d22 : Unit -> Unit := fun (u : Unit) => d21 u
+def d23 : Unit -> Unit := fun (u : Unit) => d22 u
+def d24 : Unit -> Unit := fun (u : Unit) => d23 u
+def d25 : Unit -> Unit := fun (u : Unit) => d24 u
+def d26 : Unit -> Unit := fun (u : Unit) => d25 u
+def d27 : Unit -> Unit := fun (u : Unit) => d26 u
+def d28 : Unit -> Unit := fun (u : Unit) => d27 u
+def d29 : Unit -> Unit := fun (u : Unit) => d28 u
+def d30 : Unit -> Unit := fun (u : Unit) => d29 u

@@ -1,0 +1,9 @@
+# Gate fact 5, part 1: under checker A a dependent gets 0 checker calls; under checker B the rows of the refs closure of a second dependent get B, rows outside keep A (S3 U9).
+checker 1111111111111111111111111111111111111111111111111111111111111111
+add test/db/u9-base.lang
+add test/db/u9-dep1.lang
+calls
+checker 2222222222222222222222222222222222222222222222222222222222222222
+add test/db/u9-dep2.lang
+calls
+dump

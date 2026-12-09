@@ -1,0 +1,1 @@
+def f : Sum Unit Unit := inl (first (pair unit unit))
