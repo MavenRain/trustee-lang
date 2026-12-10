@@ -1,0 +1,2 @@
+-- REFUSE_CELL: guest bind on List cannot bind over a non-word List.
+def bad : PolicyHistory -> PolicyHistory := fun (h : PolicyHistory) => bind h (fun (_ : PolicyEntry) => h)

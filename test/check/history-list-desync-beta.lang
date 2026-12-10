@@ -1,0 +1,9 @@
+-- REFUSE_HISTORY_WRITE: mixing projections from two State values via beta-redex desyncs parallel history Lists.
+state State := makeState history (times : List Nat) history (hashes : List Bytes32)
+def init : State := makeState nil nil
+def desync : (e : Env) -> (s : State) -> (h : Bytes32) -> Sum Refusal (Prod State (List Out)) :=
+  fun (e : Env) (s : State) (h : Bytes32) =>
+    inr (pair
+      ((fun (s1 : State) => makeState (times s) (hashes s1))
+        (makeState (cons (now e) (times s)) (cons h (hashes s))))
+      nil)

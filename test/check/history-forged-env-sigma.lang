@@ -1,0 +1,7 @@
+-- REFUSE_HISTORY_WRITE: existential-boxed forged Env cannot bypass D-9 provenance.
+state State := makeState history (times : List Nat) history (hashes : List Bytes32)
+def init : State := makeState nil nil
+def boxed : Sigma (A : Type 0) A := pack Env (makeEnv 0 0x0000000000000000000000000000000000000000)
+def backdate : (e : Env) -> (s : State) -> (h : Bytes32) -> Sum Refusal (Prod State (List Out)) :=
+  fun (e : Env) (s : State) (h : Bytes32) =>
+    (fun (_ : Sigma (A : Type 0) A) => inr (pair (makeState (times s) (hashes s)) nil)) boxed

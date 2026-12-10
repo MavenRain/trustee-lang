@@ -1,0 +1,51 @@
+-- Audited U256 primitive path laws (S4 U6, Q-S4-5b, R-2): closed uses and
+-- composition with sym, cong, and hcomp in guest mode.
+def cComm : Path U256 (u256Add 2u 3u fits) (u256Add 3u 2u fits) :=
+  u256AddComm 2u 3u fits fits
+
+def cAssoc : Path U256
+  (u256Add (u256Add 2u 3u fits) 5u fits)
+  (u256Add 2u (u256Add 3u 5u fits) fits) :=
+  u256AddAssoc 2u 3u 5u fits fits fits fits
+
+def cAddZero : Path U256 (u256Add 7u 0u fits) 7u :=
+  u256AddZero 7u fits
+
+def cCancel : Path U256 (u256Add 3u (u256Sub 7u 3u) fits) 7u :=
+  u256AddSubCancel 3u 7u refl fits
+
+def cMinSub : Path U256 (u256Min 7u 3u) (u256Sub 7u (u256Sub 7u 3u)) :=
+  u256MinSub 7u 3u
+
+def cMinComm : Path U256 (u256Min 7u 3u) (u256Min 3u 7u) :=
+  u256MinComm 7u 3u
+
+def cMinLeft : Path Flag (u256Le (u256Min 7u 3u) 7u) flagYes :=
+  u256MinLeft 7u 3u
+
+def cMulDivMono : Path Flag
+  (u256Le (u256Div (u256Mul 10u 2u fits) 3u) (u256Div (u256Mul 10u 5u fits) 3u))
+  flagYes :=
+  u256MulDivMono 10u 2u 5u 3u refl fits fits
+
+-- Canonicity check: closed law applications convert with refl.
+def cCommRefl : Path (Path U256 5u 5u) cComm refl := refl
+def cMonoRefl : Path (Path Flag flagYes flagYes) cMulDivMono refl := refl
+
+-- Composition with sym, cong, and hcomp on open U256 arguments.
+def zeroRightSym : (a : U256) -> (w : U256AddFits a 0u) -> Path U256 a (u256Add a 0u w) :=
+  fun (a : U256) => fun (w : U256AddFits a 0u) => sym (u256AddZero a w)
+
+def minCommCong : (a : U256) -> (b : U256) ->
+  Path U256 (u256Sub (u256Min a b) 1u) (u256Sub (u256Min b a) 1u) :=
+  fun (a : U256) => fun (b : U256) =>
+    cong (fun (x : U256) => u256Sub x 1u) (u256MinComm a b)
+
+def minCommSub : (a : U256) -> (b : U256) ->
+  Path U256 (u256Min a b) (u256Sub b (u256Sub b a)) :=
+  fun (a : U256) => fun (b : U256) =>
+    fun (i : I) => hcomp U256 (~i \/ i)
+      (fun (j : I) => [ ~i -> u256Min a b, i -> (u256MinSub b a) @ j ])
+      ((u256MinComm a b) @ i)
+
+def minCommSubClosed : Path U256 3u 3u := minCommSub 7u 3u

@@ -1,0 +1,2 @@
+-- REFUSE_KIT: finAdd stays kit-only in S4 (VIS_INTERNAL).
+def x : Nat := first (pair 0 (finAdd 3 1 1))

@@ -46,8 +46,8 @@ The compiler refuses these host forms in a program
 | Kit R2 | an `axiom` declaration | `REFUSE_AXIOM` |
 | Kit R3 | `def rec`, or a definition that refers to itself or a later definition | `REFUSE_REC` |
 | Kit R4 | a core name, domain name, event name, reserved name or duplicate name | `REFUSE_NAME` |
-| Kit K3 | invalid `state` shape or non-first-order state field | `REFUSE_STATE` |
-| Kit K3c | mutation, decrement or reset of a `history` field | `REFUSE_HISTORY_WRITE` |
+| Kit K3 | invalid `state` shape, invalid `history` field type, or non-first-order state field | `REFUSE_STATE` |
+| Kit K3c | mutation, decrement, reset, key mismatch, non-parallel list append, or past-time append on a `history` field | `REFUSE_HISTORY_WRITE` |
 | Kit K4a0 | unsupported `Map` key or value type | `REFUSE_MAP` |
 | Kit K4a1 | unsupported `event` field type, duplicate field or more than 16 fields | `REFUSE_EVENT` |
 | Kit K4 | unsupported storage shape, list write, runtime `Nat` fold, `emit`, or missing `state`/`init` | `REFUSE_LOWER` |
@@ -89,7 +89,8 @@ open (`docs/PLAN.md` section 3):
   hash is the hash of the term bytes followed by `type_hash`. Thus
   alpha-equal bodies at one type have one hash.
 - `checker_hash` (`Q-S3-3`): the Poseidon2 hash of the bytes of the checker
-  source files (`src/front/*.c`, `src/front/*.h`, `src/db/tree.c`).
+  source files (`src/front/*.c`, `src/front/*.h`, `src/db/tree.c`,
+  `domain/domain.lang`, `src/ir.h`).
   `build/checkerhashtool` writes it at build time into
   `build/checker_hash.h`. `langc` has no option to change it; only
   `build/dbtool` can give a different value.
@@ -133,8 +134,8 @@ the `tcc-evm-contract` host column (`formers/tcc-evm-contract.md` and
 
 | ID | Status on `tcc-evm-contract` | Effect on this language | Open item |
 |---|---|---|---|
-| F1, F2, F3 | Front end DONE; EVM build PARTIAL (`Option`/`Prod` state fields refused; no run-time `Sum` ABI yet) | S4 adds ERC-20 `Sum` and typed refusal encoding at entry boundary (S1-1) | O1, O15 |
-| F4 | Front end DONE; EVM build PARTIAL (word-typed `List` state field only; `cons` chain over old field or `nil` writes) | Policy history and funding logs use flat append-only storage lists or indexed maps | O15, O16 |
+| F1, F2, F3 | Front end DONE; EVM build PARTIAL (`Option`/`Prod` state fields refused; `Sum Refusal` entry returns lowered to `Refusal(uint256)` ABI in S4) | S4 added `Sum Refusal` entry returns with `Refusal(uint256)` (`0xf9f116ec`) boundary encoding (S1-1) and `TOKEN_CALL` (code 4) boundary refusal for failed `Out` `pay`/`pull` calls | O1 (ruled), O15 (closed for retainer) |
+| F4 | Front end DONE; EVM build PARTIAL (word-typed `List` state field only; `cons` chain over old field or `nil` writes) | Policy history uses flat append-only storage lists; per-engagement counters use indexed maps (O15, O16 closed in S4) | O15, O16 (closed) |
 | F5 | Front end DONE over `Option`, `Sum E`, `List`; EVM build PARTIAL (normalizes or lowers first-order) | Contract logic uses `Option` and `Sum` combinators; proofs erase | O15 |
 | F6 | Front end DONE; EVM build PARTIAL (right `fold` over `List` state field; `Nat` fold at runtime word position refused) | Bounded stored-list folds for lazy `earned` checkpointing; no unbounded loop | O13, O15 |
 | F7, F8 | Front end DONE; EVM build PARTIAL (compile-time normalization only) | Static tables and compile-time folds normalize before lowering | O15 |
@@ -158,9 +159,11 @@ literals and the result is in range; if not, `langc check` gives
 `REFUSE_TRAP`. `REFUSE_TIME` and `REFUSE_CELL` are the other S2 refusal
 codes. The evaluator has no trap value (`VAL_TRAP` is removed). The EVM
 lowering erases each witness and lowers each guard to an `Option` branch
-(`IR_OP_ADD_CARRY`, `IR_OP_MUL_CARRY`). S4 removes the EVM `Trap()`
-`0xae96083a` block and the empty untyped `REVERT`: after S2, `src/lower.c`
-emits no trap statement, and the block stays only as a defense (`Q-S2-3`).
+(`IR_OP_ADD_CARRY`, `IR_OP_MUL_CARRY`). S4 removed the EVM `Trap()`
+`0xae96083a` block (U3) and replaced the empty untyped `REVERT` with one
+shared `Refusal(uint256)` block (U4, section 7.1). In guest mode, `REFUSE_TIME`
+still refuses time-word declarations, binders, and bare or non-`Env` uses while
+admitting the explicit `Env.now` projection (`now e` for `e : Env`).
 
 ## 4. Structures
 
@@ -170,9 +173,10 @@ emits no trap statement, and the block stays only as a defense (`Q-S2-3`).
 - **Filterable**: `filter` on `Option` and `List` (`filter` on `Sum`
   refuses with `TYPE_MISMATCH`, `test/check/filter-sum.lang`).
 
-Carriers not yet provided by the seed host: cofree duals (cocells, guarded
-final coalgebras for `Time -> Amount` accrual behavior and contract state
-machines), retainer base types (S4), and governance types (S8).
+Retainer base types shipped in S4 (`domain/domain.lang` and core C). Carriers
+not yet provided by the seed host: cofree duals (cocells, guarded final
+coalgebras for `Time -> Amount` accrual behavior and contract state machines)
+and governance types (S8).
 
 ## 5. Core types
 
@@ -185,17 +189,31 @@ Excluded from `retainer-lang` because PLAN R5 replaces them: `D`, `Ballot`,
 
 | Type | Meaning (design section) | Definition |
 |---|---|---|
-| `Time` | Non-negative continuous time sampled at block time (`DESIGN.md` section 1, `retainer-lang`) | `Nat` (64-bit unsigned seconds). Probe-forced: host `Nat` is u64 (`probe/CAPABILITY.md` section 4). |
-| `Amount` | Cancellative commutative monoid with residual subtraction (`DESIGN.md` section 1, `retainer-lang`) | `U256` (256-bit unsigned token units; one ERC-20 token per engagement). Probe-forced: host `U256` is 256-bit (`probe/CAPABILITY.md` section 4). |
-| `Segment`, `Mass`, `Rate` | Piecewise locally constant density and Dirac comb impulses for `earned` | `Segment = (from : Nat, until : Nat, num : U256, den : Nat)` with `from <= until` and `den != 0` (S1-9). `Mass = (at : Nat, amount : U256)`. `Rate = (segments : List Segment, masses : List Mass)`. Offsets count seconds from engagement start. |
-| `Window` | Accrual time window | `(start : Nat, end : Nat)` with `start <= end` in block time. |
-| `Instrument`, `Auth` | Authorization indicator `1_{Auth(E,s)}` and settlement channel | `Instrument = push \| pull \| stream`. `Auth = (instrument : Instrument, paused : Flag)`. Pull selects actor without changing obligation. |
-| `Dispute` | Residual split rule | `List Nat`: firm share of `unearned` residual in basis points (`<= 10000`) per verdict `v`. Out-of-range verdict refuses with typed code (S1-1). |
-| `Policy` | Governed contract policy | `(rate : Rate, window : Window, auth : Auth, dispute : Dispute)`. Governance decides a policy, not a balance. |
-| `Engagement` | Signed scope of work | `(client : Addr, firm : Addr, token : Addr, scopeHash : Bytes32, window : Window, countersignedAt : Option Nat, cancelledAt : Option Nat)`. |
-| `Book` | Custody and lazy accrual state | `(funded : U256, withdrawn : U256, history : U256, cursor : Nat)` plus funding log `(time, funded)` and close state `(T_prev, recognized_prev)`. |
+| `Time` | Non-negative continuous time sampled at block time (`DESIGN.md` section 1, `retainer-lang`) | Unary domain family (`tzero \| tsucc (tpred : Time)`) with `fold` in the checker, so universal laws over `Time` are `Path` proofs (Q-S4-5; overrides the S1 probe note `Nat` 64-bit). Evaluator holds closed values `<= 2^64 - 1` as 64-bit words and runs exact O(1) operations without saturating `tsucc` or `timeAdd` (preserving Peano soundness); explicit `timeAddCap`, `timeSuccSat`, and `timeAddSat` saturate soundly via `timeMin`. EVM lowering uses `uint64` ABI (`DIRTY_ARG` code 2), exact 256-bit intermediates on bounded depth, and refuses (`REFUSE_LOWER`) unguarded `tsucc`/`timeAdd` crossing a 64-bit boundary (Q-S4-5a). |
+| `Amount` | Cancellative commutative monoid with residual subtraction (`DESIGN.md` section 1, `retainer-lang`) | `def Amount : Type 0 := U256` (256-bit unsigned token units; one ERC-20 token per engagement). Probe-forced: host `U256` is 256-bit (`probe/CAPABILITY.md` section 4). |
+| `Segment`, `Mass`, `Rate` | Piecewise locally constant density and Dirac comb impulses for `earnedAt` | `Segment = segment (segFrom : Nat) (segUntil : Nat) (segNum : Amount) (segDen : Nat)` with `segFrom <= segUntil`, `segDen != 0`, and `segNum * (segUntil - segFrom)` fitting in `U256` (S1-9, reading R-U8-1), checked by `checkSegment`. `Mass = mass (massAt : Nat) (massAmount : Amount)`. `Rate = rate (rateSegments : List Segment) (rateMasses : List Mass)`, checked by `checkRate`. Offsets count seconds from engagement start. |
+| `Window` | Accrual time window | `window (winStart : Nat) (winEnd : Nat)` with `winStart <= winEnd` in block time, checked by `checkWindow`. |
+| `Instrument`, `Auth` | Authorization indicator `1_{Auth(E,s)}` and settlement channel | `Instrument = push \| pullI \| stream` (reading R-3: `pullI` avoids the `Out` constructor `pull`; `[[scheduled]]` reads as `[[push]]`). `Auth = auth (authInstrument : Instrument) (authPaused : Flag)`. Pull selects actor without changing obligation. |
+| `Dispute` | Residual split rule | `dispute (disputeBps : List Nat)`: firm share of `unearned` residual in basis points (`<= 10000`) per verdict `v`, checked by `checkDispute` (and `checkBps` for one basis-point value). Out-of-range verdict refuses with typed code (S1-1). |
+| `Policy` | Governed contract policy | `policy (policyRate : Rate) (policyWindow : Window) (policyAuth : Auth) (policyDispute : Dispute)`, checked by `checkPolicy`. Governance decides a policy, not a balance. |
+| `PolicyEntry`, `PolicyHistory` | Ordered list of proven policy history entries | `PolicyEntry = policyEntry (peAt : Nat) (pePolicy : Policy)`; `PolicyHistory = List PolicyEntry`. Entry `i` is in force on `(t_i, t_(i+1)]`. |
+| `Engagement` | Signed scope of work | `engagement (engClient : Addr) (engFirm : Addr) (engToken : Addr) (engArbiter : Addr) (engScopeHash : Bytes32) (engWindow : Window) (engCountersignedAt : Option Nat) (engCancelledAt : Option Nat)`, checked by `checkEngagement` (`engArbiter` per Q-S4-7). |
+| `Book` | Custody and lazy accrual state | `mkBook (bookFunded : Amount) (bookWithdrawn : Amount) (bookHistory : Amount) (bookCursor : Nat)`. Close runs only at `T = now` with no funding log (Q-S4-6, Q-S4-U11-4). |
 | `Addr`, `U256`, `Bytes32`, `Event`, `Refusal` | EVM carriers and typed refusal code (S1-1) | `Addr` (160-bit), `U256` (256-bit), `Bytes32` (32-byte digest or hash), named `Event` (`UnearnedRevenue`), finite sum `Refusal` for entry-boundary refusals. |
 | `Model`, `Prompt`, `Genome`, `Population`, `Fitness`, `Seed`, `GovProof`, `GovRefusal` | Autonomous LLM governor, genetic algorithm and governance proof (PLAN R5, `DESIGN.md` section 2) | Core in C (`VIS_GUEST`, probe-forced: programs cannot declare families, `probe/CAPABILITY.md` section 7; S8 ports `notary-lang` S9). `Model` carries static disk size `<= 3,000,000,000` bytes (`NMOD` v1 pure integer C99, `int8` weights, `int32` scales; `SCORER` v1 `<= 4306` bytes; peak memory `<= 4,000,000,000` bytes, S1-5). `Genome` is a candidate DB transaction repointing a name (`Bytes <= 4096` + target name `<= 255` B, S1-2). `Population` has static `pop` (`1..32`) and `gens` (`1..64`). `GovProof` carries a full transparent STARK proof of inference, scoring, GA and admission (S1-3, S1-12). `GovRefusal` carries the 7 `GOV_*` codes. |
+
+The retainer records live in `domain/domain.lang` (Q-S4-1). Checked
+constructors (`checkSegment`, `checkWindow`, `checkDispute`, `checkRate`,
+`checkPolicy`, `checkEngagement`, `checkBps`) return `Sum Refusal T` for the
+first failed invariant in field order (Q-S4-3). Per Q-S4-U7-1, `Rate`,
+`Dispute`, and `PolicyHistory` keep `List` fields; under the U9 host ABI rule
+(`host_list_elem`), guest mode admits `List`, `nil`, `cons`, `pure`, `map`,
+`bind`, and `filter` only for word types (`Nat`, `Flag`, `U256`, `Addr`,
+`Bytes32`, `Time`) and `Out`. List-free records and `Dispute` (`List Nat`)
+work with `List` literals in guest mode, while `Rate` (`List Segment`,
+`List Mass`), `PolicyHistory` (`List PolicyEntry`), and `Policy` literals
+built from `Rate` literals fail with `REFUSE_CELL` in guest mode and remain
+`--kit`-only.
 
 ## 6. Core operations
 
@@ -211,29 +229,41 @@ run-time trap (`REFUSE_TRAP` on open obligation). Subtraction on `Nat` and
 
 | Operation | Type | Meaning |
 |---|---|---|
-| `rateAt` | `PolicyHistory -> Time -> Rate` | Rate of the proven policy history entry in force at `s`. |
-| `earned` | `PolicyHistory -> Engagement -> Time -> Amount` | Cumulative authorized accrual from `start(E)` to `min(t, end(E))`. Zero before start, nondecreasing in `t` (section 6.1). |
-| `recognized` | `Engagement -> Book -> Time -> Amount` | `min(funded(t), earned(t))`. |
-| `unearned` | `Engagement -> Book -> Time -> Amount` | Residual `funded(t) - recognized(t)` (`recognized <= funded`). |
-| `withdrawable` | `Engagement -> Book -> Time -> Amount` | Residual `recognized(t) - withdrawn(t)` (`withdrawn <= recognized <= funded`). |
+| `rateAt` | `PolicyHistory -> Nat -> Rate` | Rate of the proven policy history entry in force at block time `s` (Q-S4-U8-1). |
+| `earnedAt` (`earned` in section 6.1) | `PolicyHistory -> Engagement -> Nat -> Amount` | Cumulative authorized accrual from `start(E)` to `min(t, end(E))`. Zero before start, nondecreasing in `t` (section 6.1, Q-S4-U8-1). Named `earnedAt` to avoid a rule R4 clash with the `state` field `earned` in existing contract and history tests (Q-S4-U8-2). `earnedSpan h e t1 t2` gives `earnedAt h e t2 - earnedAt h e t1`. |
+| `recognized` | `PolicyHistory -> Engagement -> Book -> Nat -> Amount` | `min(funded(t), earnedAt(t))` (Q-S4-U8-1). |
+| `unearned` | `PolicyHistory -> Engagement -> Book -> Nat -> Amount` | Residual `funded(t) - recognized(t)` (`recognized <= funded`, Q-S4-U8-1). |
+| `withdrawable` | `PolicyHistory -> Engagement -> Book -> Nat -> Amount` | Residual `recognized(t) - withdrawn(t)` (`withdrawn <= recognized <= funded`, Q-S4-U8-1). Amount-level helpers in `domain/domain.lang`: `settleAmount`, `disputeFirm`, `disputeClient`. |
 | `open`, `countersign` | `Env -> State -> ... -> Sum Refusal (Prod State (List Out))` | Client opens engagement (`start <= end`); firm countersigns (`countersignedAt = now`). |
-| `fund` | `Env -> State -> Id -> Amount -> Sum Refusal (Prod State (List Out))` | Client transfers ERC-20 into custody (`Sum Refusal Unit` call result); `funded += amount`; identity on earned history. |
+| `fund` | `Env -> State -> Id -> Amount -> Sum Refusal (Prod State (List Out))` | Client transfers ERC-20 into custody (emits `Out` `pull` effect, lowered to `transferFrom` after `SSTORE`s, reverting with boundary code `TOKEN_CALL` on failure); `funded += amount`; identity on earned history. |
 | `settle` | `Env -> State -> Id -> Sum Refusal (Prod State (List Out))` | Firm settles `w = withdrawable(now)` across `push`, `pull` or `stream`; `withdrawn += w`. |
-| `cancel` | `Env -> State -> Id -> Sum Refusal (Prod State (List Out))` | Client or firm sets `cancelledAt = now`, clips future accrual, returns `unearned(now)` to client; firm keeps recognized amount. |
-| `dispute` | `Env -> State -> Id -> Nat -> Sum Refusal (Prod State (List Out))` | Splits `unearned` residual only by verdict `v` basis points; never rewrites recognized revenue. |
-| `close` | `Env -> State -> Id -> Time -> Sum Refusal (Prod State (List Out))` | Period close at `T` (`T_prev < T <= now`): emits `UnearnedRevenue(id, recognized(T) - recognized(T_prev))`. |
-| `amend` | `Env -> State -> Candidate -> GovProof -> Sum Refusal (Prod State (List Out))` | Verifies full governance STARK proof on chain (S1-3, S1-4, S1-12) and appends `(now, policy_new)` to policy history (effective on `(now, end]` only; `REFUSE_HISTORY_WRITE`). Closed until full inference proof exists (S1-3). |
+| `cancel` | `Env -> State -> Id -> Sum Refusal (Prod State (List Out))` | Client or firm sets `cancelledAt = now` (only while `now < end`), stops future accrual, and escrows `unearned` until an arbiter verdict (Q-S4-7); firm keeps recognized amount. |
+| `dispute` (`arbitrate` in `examples/retainer.lang`) | `Env -> State -> Id -> Nat -> Sum Refusal (Prod State (List Out))` | Fixed arbiter splits `unearned` residual only by verdict `v` basis points (`checkBps`); never rewrites recognized revenue. Named `arbitrate` in `examples/retainer.lang` because `dispute` is the `Dispute` constructor (rule R4, Q-S4-U11-3). |
+| `close` | `Env -> State -> Id -> Nat -> Sum Refusal (Prod State (List Out))` | In S4 (Q-S4-6, Q-S4-U11-4): closes only at `T = now` when uncancelled and `now >= end`, or when cancelled and a verdict is given; pays final withdrawable to the firm and refunds `unearned - disputed` to the client (`refundedOf` history map). |
+| `amend` (`amendPolicy` in `examples/retainer.lang`) | `Env -> State -> ... -> Sum Refusal (Prod State (List Out))` | Closed in S4 (always returns `inl refuseAmend`, S1-3). Named `amendPolicy` in `examples/retainer.lang` because `amend` is reserved in the DAO signature table (`REFUSE_SIG`, Q-S4-U11-5). In later slices, verifies full governance STARK proof on chain (S1-3, S1-4, S1-12) and appends `(now, policy_new)` to policy history (`REFUSE_HISTORY_WRITE`). |
 | `mkModel`, `mkPrompt`, `mkGenome`, `seedFromRoot`, `infer`, `score`, `govSelect`, `govCrossover`, `govMutate`, `govEvolve`, `govProve`, `govVerify`, `govAmend` | Governance operations (S8 port of `notary-lang` S9, plus S9/S10 proof generation and verification) | Deterministic pure-integer `NMOD` v1 inference, `SCORER` v1 scoring, SHA-256 counter-DRBG genetic algorithm (`pop <= 32`, `gens <= 64`, elitist argmax with lowest-index tie-break), full STARK proving and verification, and atomic candidate DB transaction admission (`langc amend`, S1-2). |
 
-Domain laws expressed as Cubical paths (S2/S4):
+Domain laws expressed as Cubical paths (S2/S4, Q-S4-U8-1):
 
-- **Instrument equivalence**: `[[scheduled]] = [[pull]] = [[stream]]`.
-- **Period additivity**: `earned(t2) = earned(t1) + earned(t1, t2)` for
-  `t1 <= t2`.
-- **Custody**: `withdrawn <= earned`, `withdrawn <= funded`,
-  `balance >= unearned`, and `dispute` acts on `unearned` residual only.
-- **Causality**: an `amend` at `t*` acts on `(t*, end]` only; no history
-  field decreases (`REFUSE_HISTORY_WRITE`).
+- **Instrument equivalence**: `[[push]] = [[pullI]] = [[stream]]`
+  (`[[scheduled]]` in `DESIGN.md` reads as `[[push]]`, reading R-3).
+  Universal `entryAccrual` and `settleAmount` equalities across `push`,
+  `pullI`, and `stream` hold by `refl`.
+- **Period additivity**: `earnedAt(t2) = earnedAt(t1) + earnedSpan(t1, t2)`
+  for `t1 <= t2`. Under Q-S4-U8-1 (the audited U256 law table stays at 8
+  rows, R-2), universal `periodAdd` carries an explicit monotonicity `Path`
+  premise `Path Flag (u256Le (earnedAt h e t1) (earnedAt h e t2)) flagYes`
+  and fits witness (`u256AddSubCancel`), with per-segment monotonicity
+  (`segTermMono`) proved by `u256MulDivMono`.
+- **Custody**: `recognized <= funded`, `recognized <= earnedAt`, post-settle
+  `withdrawn <= funded`, `withdrawn <= earnedAt`, `balance = unearned`, and
+  `disputeFirm` + `disputeClient` acting on the `unearned` residual only.
+- **Causality**: an `amend` at `t*` acts on `(t*, end]` only; rule D-9
+  (`REFUSE_HISTORY_WRITE`) admits `history` on `Nat`, `U256`, `Map K V` with
+  `V` in `{Nat, U256}` (per-key `natAdd`/`u256Add` only), and word `List E`
+  (keep or single `cons`). Parallel `history` lists append together or not at
+  all, and the first `history` list in declaration order is the time list
+  whose new head must be `now e`.
 
 ### 6.1 The definition of `earned`
 
@@ -266,6 +296,36 @@ never re-accrue past masses. `G` is always evaluated from the segment start
 so a linear stream of deposit `d` across `end - start` earns `d` exactly at
 `end`.
 
+### 6.2 Audited U256 path laws (Q-S4-5b, R-2)
+
+`trustee-lang` has no general `axiom` form (`REFUSE_AXIOM`, rule R2). To prove
+universal `U256` properties in guest mode without axioms, the checker provides
+one closed, audited C table of 8 primitive `Path` constants
+(`U256_LAW_TOTAL = 8`, `VIS_GUEST`). The table is closed at S4 close; any new
+row requires a USER ruling (R-2).
+
+At closed `U256` words and closed `fits` evidence, when all premises hold and
+both endpoints evaluate to the same closed value, each law reduces to `refl`
+(canonicity on closed terms). On open arguments, missing `fits` evidence,
+overflow, a zero divisor, or a false premise, the law stays neutral and its
+`i0` and `i1` endpoints come from its `Path` type.
+
+The differential grid in `test/lawtool.c` tests every row across the 10
+boundary and representative `U256` words `0`, `1`, `2`, `3`, `7`, `2^64 - 1`,
+`2^64`, `2^128`, `2^256 - 2`, and `2^256 - 1`, plus neutral, quote,
+conversion, and negative type checks (3990 pinned checks).
+
+| Name | Statement | Grid row |
+| --- | --- | --- |
+| `u256AddComm` | `(a b : U256) (w : U256AddFits a b) (v : U256AddFits b a) -> Path U256 (u256Add a b w) (u256Add b a v)` | 10 x 10 grid (70 fitting pairs, 30 overflow stuck) |
+| `u256AddAssoc` | `(a b c : U256) (w1 : U256AddFits a b) (w2 : U256AddFits (u256Add a b w1) c) (w3 : U256AddFits b c) (w4 : U256AddFits a (u256Add b c w3)) -> Path U256 (u256Add (u256Add a b w1) c w2) (u256Add a (u256Add b c w3) w4)` | 10 x 10 x 10 grid (524 fitting triples) |
+| `u256AddZero` | `(a : U256) (w : U256AddFits a 0u) -> Path U256 (u256Add a 0u w) a` | 10 grid words |
+| `u256AddSubCancel` | `(a b : U256) (e : Path Flag (u256Le a b) flagYes) (w : U256AddFits a (u256Sub b a)) -> Path U256 (u256Add a (u256Sub b a) w) b` | 10 x 10 grid (55 `a <= b` pairs, 45 `a > b` stuck) |
+| `u256MinSub` | `(a b : U256) -> Path U256 (u256Min a b) (u256Sub a (u256Sub a b))` | 10 x 10 grid (100 pairs) |
+| `u256MinComm` | `(a b : U256) -> Path U256 (u256Min a b) (u256Min b a)` | 10 x 10 grid (100 pairs) |
+| `u256MinLeft` | `(a b : U256) -> Path Flag (u256Le (u256Min a b) a) flagYes` | 10 x 10 grid (100 pairs) |
+| `u256MulDivMono` | `(num k1 k2 : U256) (d : NonZero U256) (e : Path Flag (u256Le k1 k2) flagYes) (w1 : U256MulFits num k1) (w2 : U256MulFits num k2) -> Path Flag (u256Le (u256Div (u256Mul num k1 w1) d) (u256Div (u256Mul num k2 w2) d)) flagYes` | 10^4 grid (2916 valid quadruples, 3 stuck guards) |
+
 ## 7. Target and instance encoding
 
 One target flag per `langc build PROG <TARGET> OUT` call. Run targets `--native`
@@ -276,25 +336,86 @@ is the reference evaluator for differential checks.
 
 1. **EVM bytecode (`--evm OUT`)**: emits creation and runtime bytecode plus
    Solidity JSON ABI with static per-entry gas bounds.
-   - **Storage layout**: `Model commitment` (32-byte digest of the admitted
-     governor model), `Policy history` (append-only proven entries `(t_i,
-     policy_i)`), `Engagement counter`, `Engagements` map (`Engagement` +
-     `Book`), `Funding log` per engagement, `Close state` `(T_prev,
-     recognized_prev)` per engagement. No `Member addresses` and no
-     `Ballots` array.
+   - **Storage layout**: words, word `List`s, and word `Map`s only (no new
+     storage forms, Q-S4-4): `Model commitment` (32-byte digest of the
+     admitted governor model), `Policy history` as parallel `history` word
+     `List`s (first `history` list is the `now e` time list), `Engagement
+     counter`, `Engagements` and `Book` fields as one `Map Nat word` per
+     field (`history` on `Nat`/`U256` counters), and per-engagement close and
+     dispute maps (`closedOf`, `verdictOf`, `history` `disputedOf`, `history`
+     `refundedOf`; `close` runs only at `T = now` and S4 has no funding log per
+     Q-S4-6 and Q-S4-U11-4). No `Member addresses` and no `Ballots` array.
    - **Entries**: `open`, `countersign`, `fund`, `settle`, `cancel`,
      `dispute`, `close`, `amend` (no `cast`). Views: `earned`, `recognized`,
-     `unearned`, `withdrawable`.
+     `unearned`, `withdrawable`. In `examples/retainer.lang` (kit mode,
+     Q-S4-U11-1), the entry `dispute` is `arbitrate` (Q-S4-U11-3, rule R4)
+     and the entry `amend` is `amendPolicy` (Q-S4-U11-5, `REFUSE_SIG`). Its
+     views are `fundedView`, `withdrawnView`, `earnedView`, `unearnedView`,
+     `balanceView` and `escrowView`. The operation `earned` is `earnedAt`
+     in `domain/domain.lang` (Q-S4-U8-2, rule R4 of section 2). At S4
+     close, `langc build --evm` does not emit `examples/retainer.lang`.
+     Each of `settle`, `arbitrate` and `close` is larger than the
+     24,576-byte runtime limit alone. The cause: `src/lower.c` has no
+     sharing or common subexpression elimination (CSE) of beta-reduced
+     normal forms. The retainer EVM rows move to a post-S4 sharing/CSE
+     slice (Q-S4-U12-3, O19). Until then, the `langc run` rows of
+     `test/run/retainer.script` cover the retainer entries.
    - **Checks-effects-interactions and ERC-20**: state writes precede token
-     `CALL`s. Each ERC-20 `transfer`/`transferFrom` returns a `Sum Refusal
-     Unit` value (accepting a 32-byte word 1 or empty return data with
-     `EXTCODESIZE > 0`, returning a typed refusal otherwise).
+     `CALL`s. `pay` and `pull` items in `List Out` lower to `IR_STMT_CALL`
+     (`transfer` and `transferFrom`) executed after all `SSTORE`s; the EVM
+     wrapper accepts a 32-byte word 1 or empty return data when
+     `EXTCODESIZE > 0`, and otherwise reverts the transaction with boundary
+     refusal `Refusal(4)` (`TOKEN_CALL`), rolling back state writes.
    - **No-trap EVM encoding (S1-1)**: each entry returns a sum of a typed
      `Refusal` and `(State, List Out)`. At the entry boundary only, the
-     refusal arm encodes as `REVERT` carrying the typed refusal code with
-     state unchanged. Emitted bytecode contains zero `INVALID` (`0xfe`),
-     zero `Panic`, zero `Trap()` (`0xae96083a`), zero untyped empty
-     `REVERT`, and no unbounded loop.
+     refusal arm encodes as `REVERT` carrying the 36-byte custom error
+     `Refusal(uint256)` (4-byte selector `0xf9f116ec` followed by the 32-byte
+     big-endian `uint256` code) with state unchanged, and the JSON ABI
+     declares `error Refusal(uint256 code)`. Emitted runtime bytecode contains
+     one shared `REVERT` block, zero `INVALID` (`0xfe`), zero `Panic`, zero
+     `Trap()` (`0xae96083a`), zero untyped empty `REVERT`, and no unbounded
+     loop.
+
+     | Code | Name | Meaning |
+     |---|---|---|
+     | `0` | `BAD_CALLDATA` | Call data shorter than 4 bytes or shorter than `4 + 32 * N` for the matched entry or view. |
+     | `1` | `CALL_VALUE` | Nonzero ETH `CALLVALUE`. |
+     | `2` | `DIRTY_ARG` | Nonzero high bits above the scalar width (`Nat` 64, `Flag` 1, `Addr` 160). |
+     | `3` | `UNKNOWN_SELECTOR` | Call data selector does not match any entry or view. |
+     | `4` | `TOKEN_CALL` | Failed ERC-20 `CALL` or invalid token return data. |
+     | `5` | `LIST_FULL` | Fixed-capacity list overflow. |
+     | `6` | `NONE` | `Option` entry returned `none`. |
+     | `7..15` | Reserved | Reserved for host boundary refusals. |
+     | `16 + i` | Guest `Refusal` | Constructor `i` of the contract `Refusal` family (`REFUSAL_CODE_BASE + i`). |
+   - **Caps (Q-S4-12, Q-S4-U12-1, Q-S4-U12-2)**: `src/ir.h` sets two global
+     caps. `LIST_MAX = 64` is the maximum length of a `List` state field. A
+     push at the cap refuses with code 5 `LIST_FULL` on EVM and prints
+     `full` in `langc run`. An `init` list longer than 64 gives
+     `REFUSE_LOWER`. `TOKEN_GAS_CAP = 100000` is the gas that each ERC-20
+     `CALL` forwards (it replaces `GAS`).
+   - **Static gas bound (Q-S4-12)**: an emit-time IR cost walk gives one
+     upper bound per entry and view. These are the rules:
+     - A block costs the sum of its statements.
+     - `IF` costs its condition plus the larger arm.
+     - `REPEAT` costs its setup plus `LIST_MAX` times its body.
+     - `CALL` costs `2600 + TOKEN_GAS_CAP`. A token call also adds the
+       `EXTCODESIZE` check.
+
+     Each function item of the JSON ABI carries the
+     bound as `"gas":N`. The gate checks that each measured `gasUsed` is at
+     most the bound.
+   - **Opcode scan (Q-S4-11, D-S4-U12-1)**: `build/evmscantool` walks the
+     creation code and the runtime code and skips `PUSH` data. It fails on
+     `INVALID` (`0xfe`), on any opcode undefined on Shanghai, on a truncated
+     `PUSH`, on any `PUSH4` to `PUSH32` encoding of `0xae96083a` (`Trap()`)
+     or `0x4e487b71` (`Panic(uint256)`), and on a `REVERT` outside the pinned
+     blocks starting at a decoded instruction boundary. Runtime code has
+     exactly 1 `REVERT`, at the end of the 18-byte `Refusal(uint256)` block.
+     The creation code must have a non-empty init prefix ending with the
+     runtime code, and its init prefix has at most 1 `REVERT`, at the end of
+     the call-value block `5b5f5ffd` (`JUMPDEST PUSH0 PUSH0 REVERT`). At S4
+     close the scan passes on every built EVM contract: zero `INVALID` and
+     zero `Trap()`.
    - **Proof erasure**: Cubical domain path proofs erase before lowering.
      Governance proofs do not erase: `amend` invokes the on-chain STARK
      verifier before updating policy history.
@@ -445,19 +566,42 @@ is the reference evaluator for differential checks.
   `Q-S2-4`).
 - **O15** (Probe-forced, `probe/CAPABILITY.md` section 7). Placement of
   retainer and governance core types: core in C (`VIS_GUEST`) vs
-  `domain/domain.lang`. To be ruled in S4 and S8.
+  `domain/domain.lang`. CLOSED in S4 for the retainer types (Q-S4-1,
+  "Hybrid"): the carriers that lowering and the ABI must know (`Bytes32`,
+  `Refusal`, and the contract prelude carriers `Env` and `Out`) are in C, and
+  the records and the accrual math are in `domain/domain.lang` (section 5).
+  The governance types stay core in C by the section 5 row; S8 examines that
+  row again when it ports them.
 - **O16** (Carried from `retainer-lang` `SPEC.md` O1 to O6 and O9).
-  Retainer contract details to be ruled in S4: pull-book accounting (`funded`
-  and `withdrawn` updated together on `pull`), engagement/policy window
-  intersection, dispute timing after `cancel` and verdict actor `v`,
-  policy-history gas growth, two-tx vs EIP-712 engagement signature,
-  non-standard ERC-20 handling, and funding log vs `close` at `T = now`.
+  Retainer contract details. CLOSED in S4:
+  - Pull-book accounting and window (Q-S4-6): pull `settle` calls
+    `transferFrom(client, firm, w)` and adds `w` to `funded` and to
+    `withdrawn` together; the accrual window is the intersection of the
+    engagement and policy windows.
+  - Dispute (Q-S4-7): `cancel` escrows `unearned` until a verdict; the fixed
+    arbiter `engArbiter` gives the verdict `v` (`arbitrate`).
+  - Non-standard ERC-20 (Q-S4-7, Q-S4-8): success is a 32-byte word 1, or
+    empty return data when the callee has code; else boundary refusal
+    `TOKEN_CALL`.
+  - Policy-history gas growth (Q-S4-12, Q-S4-U12-1): each `history` list
+    holds at most `LIST_MAX = 64` entries, and the static gas bound covers
+    `LIST_MAX` loop bodies.
+  - Engagement signature (Q-S4-7): S4 uses two transactions (`open`, then
+    `countersign`). EIP-712 moves to a later slice.
+  - Funding log vs `close` (Q-S4-6, Q-S4-U11-4): `close` runs only at
+    `T = now`; S4 has no funding log.
 - **O17** (S10 measurement). STARK proof byte size, EVM verifier gas,
   prover wall time and prover peak RSS (must stay below 4 GB). Measured in
   S10.
 - **O18** (S1-6). Outward adoption actions (MCP registry, live x402
   deployment, AgentFund campaign, public repository flip). Gated on
   explicit USER go-ahead in S12/S13.
+- **O19** (S4 U12, Q-S4-U12-3). Retainer EVM size. `settle`, `arbitrate`
+  and `close` of `examples/retainer.lang` are each larger than 24,576 bytes
+  alone, and three views are approximately 20 KB each. A post-S4 slice adds
+  sharing or CSE to `src/lower.c` and then adds the retainer EVM rows
+  (build, dispatch, gas bound and opcode scan). Until then the `langc run`
+  rows of `test/run/retainer.script` cover the retainer entries.
 
 ## 10. Milestones
 
@@ -491,3 +635,24 @@ schema, Poseidon2 definition hashes, the build-time `checker_hash`, the
 update rule with unfold tracking and the stale-row rule. `make check` gives
 exit 0 with `db: 61 checks`. A mutation check of 57 mutants (U2 to U9) in
 `src/db/` and `src/front/` killed 57 of 57. Next: S4 (base signature).
+
+S4 is done (2026-12-10): the retainer base signature (sections 5 and 6)
+and trap-free EVM lowering (section 7.1). S4 admits contracts (including
+`Env.now` projections) in guest mode and adds the `Refusal` family with
+`Refusal(uint256)` payloads (boundary codes 0 to 6). It removes `Trap()` and
+checked arithmetic traps, adds exact unary `Time` with an O(1) non-saturating
+64-bit fast path (plus explicit `timeAddCap`, `timeSuccSat`, `timeAddSat`),
+and adds the 8 audited U256 path laws (section 6.2). It extends D-9 history
+checks to maps and parallel lists (with Env provenance and same-State checks),
+adds `Sum` entry lowering with ERC-20 `TOKEN_CALL` handling, and adds
+`examples/retainer.lang`. It also adds `build/evmscantool` (Shanghai opcode
+table, instruction-boundary pin checks, `PUSH4..PUSH32` selector scan),
+`LIST_MAX = 64`, `TOKEN_GAS_CAP = 100000` and ABI `"gas"` bounds. `make check`
+gives exit 0 with 47 examples, 19 parse refusals, 230 check refusals, 4
+kit-only refusals, 266 evals, `db: 68 checks` and `i3 excluded names: 0 hits`.
+The target and tool gates pass with 8 runs, 10 run refusals, `evmscan: 29
+checked`, 31 dispatch checks, 131 EVM chain steps, 15 mock rows, 29 diff rows
+and 43 emit execution regressions. The grid checks pass with 17598 time checks
+and 3990 U256 law checks. A full replay of 33 mutants across U2 to U12 killed
+33 of 33. Retainer EVM rows defer to a post-S4 lowering sharing/CSE slice
+(O19). Next: S5.

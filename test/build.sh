@@ -15,7 +15,7 @@ mkdir -p "$tmp"
 
 # For each example with a state, `langc build` and `evm run --create --dump`
 # must give the storage of `langc eval PROG init` (the reference evaluator).
-for prog in examples/contract.lang examples/map.lang examples/storage.lang; do
+for prog in examples/contract.lang examples/map.lang examples/storage.lang examples/refusal.lang; do
   builds=$((builds + 1))
   checks=$((checks + 1))
   : >"$tmp/want.rows"
@@ -56,10 +56,10 @@ for prog in examples/contract.lang examples/map.lang examples/storage.lang; do
   fi
 done
 
-# A program with no entry (slice K4b, C-K4b-1): the dispatcher head
-# (CALLVALUE, CALLDATASIZE < 4, selector), the shared empty REVERT block at
-# 0x12 and the shared Trap() REVERT block at 0x16.
-head=346100125760043610610012575f3560e01c5b5f5ffd5b63ae96083a60e01b5f5260045ffd
+# A program with no entry (slice K4b, C-K4b-1, S4 U4): the dispatcher head
+# (CALLVALUE, CALLDATASIZE < 4, selector, UNKNOWN_SELECTOR) and the shared
+# Refusal(uint256) REVERT block at 0x1b.
+head=3460019061001b5750600436105f9061001b57505f3560e01c60035b63f9f116ec60e01b5f5260045260245ffd
 checks=$((checks + 1))
 if [ "$(build/langc --kit build examples/storage.lang --runtime)" != "$head" ]; then
   echo "FAIL build --runtime: want $head"
@@ -124,6 +124,44 @@ case $(head -n 1 "$tmp/err") in
   "langc: IO_WRITE: -: stdout: "*) expect 'stdout write code' IO_WRITE IO_WRITE ;;
   *) expect 'stdout write code' IO_WRITE "$(head -n 1 "$tmp/err")" ;;
 esac
+
+# S4 U12 (Q-S4-11): build/evmscantool walks the runtime code and the creation
+# code of each built example (exit 0) and each seeded fixture of test/scan
+# (exit 1). test/scan/ok-data.hex holds 0xfe, 0xfd and both selectors inside
+# PUSH32 data only: the walk skips PUSH data, so it passes.
+scans=0
+for prog in examples/contract.lang examples/map.lang examples/storage.lang examples/refusal.lang examples/lists.lang examples/residuals.lang examples/events.lang examples/state-no-history.lang test/sum-call.lang test/list-full.lang test/fits-evm.lang test/time-evm.lang test/same-state.lang test/contract-nocall.lang; do
+  scans=$((scans + 1))
+  status=0
+  build/langc --kit build "$prog" --runtime >"$tmp/scan-rt.hex" 2>"$tmp/err" || status=$?
+  build/langc --kit build "$prog" >"$tmp/scan-cr.hex" 2>>"$tmp/err" || status=$?
+  [ "$status" -ne 0 ] || build/evmscantool "$tmp/scan-rt.hex" "$tmp/scan-cr.hex" >"$tmp/scan.out" 2>&1 || status=$?
+  expect "evmscan $prog" 0 "$status"
+done
+for fx in invalid trap panic revert undefined truncated cancun-tload push-revert push5-panic push32-trap-right push6-trap-pad; do
+  scans=$((scans + 1))
+  status=0
+  build/evmscantool "test/scan/bad-$fx.hex" >"$tmp/scan.out" 2>&1 || status=$?
+  expect "evmscan bad-$fx" 1 "$status"
+done
+scans=$((scans + 1))
+status=0
+build/evmscantool test/scan/ok-data.hex >"$tmp/scan.out" 2>&1 || status=$?
+expect 'evmscan ok-data' 0 "$status"
+scans=$((scans + 1))
+status=0
+build/evmscantool test/scan/ok-data.hex "$tmp/scan-cr.hex" >"$tmp/scan.out" 2>&1 || status=$?
+expect 'evmscan creation suffix' 1 "$status"
+scans=$((scans + 1))
+status=0
+build/evmscantool test/scan/ok-data.hex test/scan/ok-data.hex >"$tmp/scan.out" 2>&1 || status=$?
+expect 'evmscan empty creation init' 1 "$status"
+scans=$((scans + 1))
+status=0
+printf '5b63f9f116ec60e01b5f5260045260245ffd\n' >"$tmp/pin-rt.hex"
+build/evmscantool "$tmp/pin-rt.hex" test/scan/bad-init-push-revert.hex >"$tmp/scan.out" 2>&1 || status=$?
+expect 'evmscan creation push-swallowed revert' 1 "$status"
+echo "evmscan: $scans checked"
 
 rm -rf "$tmp"
 echo "builds: $builds checked, lower refusals: $refused checked, checks: $checks"

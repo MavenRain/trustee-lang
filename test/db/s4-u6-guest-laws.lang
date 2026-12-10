@@ -1,0 +1,7 @@
+-- S4 U6: guest file using audited U256 path laws committed via langc add (no --kit).
+def lawMinSub : (a : U256) -> (b : U256) -> Path U256 (u256Min a b) (u256Sub a (u256Sub a b)) :=
+  fun (a : U256) => fun (b : U256) => u256MinSub a b
+def lawMinComm : (a : U256) -> (b : U256) -> Path U256 (u256Min a b) (u256Min b a) :=
+  fun (a : U256) => fun (b : U256) => u256MinComm a b
+def lawZeroSym : (a : U256) -> (w : U256AddFits a 0u) -> Path U256 a (u256Add a 0u w) :=
+  fun (a : U256) => fun (w : U256AddFits a 0u) => sym (u256AddZero a w)

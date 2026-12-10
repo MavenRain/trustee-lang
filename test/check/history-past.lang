@@ -1,0 +1,5 @@
+-- REFUSE_HISTORY_WRITE: appending a past timestamp to the policy time list.
+state State := makeState history (times : List Nat)
+
+def past : (e : Env) -> (s : State) -> State := fun (e : Env) (s : State) =>
+  makeState (cons (natSub (now e) 1) (times s))

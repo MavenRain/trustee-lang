@@ -1,0 +1,16 @@
+-- S4 U7: guest-mode list-free retainer records and checked constructors.
+def segOk : Sum Refusal Segment := checkSegment 1 5 3u 2
+def segOrder : Sum Refusal Segment := checkSegment 6 5 3u 2
+def segDen0 : Sum Refusal Segment := checkSegment 1 5 3u 0
+def winOk : Sum Refusal Window := checkWindow 10 20
+def winBad : Sum Refusal Window := checkWindow 21 20
+def bpsOkVal : Sum Refusal Nat := checkBps 10000
+def bpsBad : Sum Refusal Nat := checkBps 10001
+def engOk : Sum Refusal Engagement :=
+  checkEngagement 0x0000000000000000000000000000000000000001 0x0000000000000000000000000000000000000002 0x0000000000000000000000000000000000000003 0x0000000000000000000000000000000000000004 0x0000000000000000000000000000000000000000000000000000000000000000 (window 10 20)
+def engBadWin : Sum Refusal Engagement :=
+  checkEngagement 0x0000000000000000000000000000000000000001 0x0000000000000000000000000000000000000002 0x0000000000000000000000000000000000000003 0x0000000000000000000000000000000000000004 0x0000000000000000000000000000000000000000000000000000000000000000 (window 25 20)
+def bookVal : Book := mkBook 9u 4u 0u 7
+def authVal : Auth := auth push flagNo
+def authPull : Auth := auth pullI flagYes
+def authStream : Auth := auth stream flagNo

@@ -1,0 +1,2 @@
+-- Non-exhaustive elim on Refusal refuses with TYPE_MISMATCH (S4 U2, R-1).
+def bad : Refusal -> Nat := fun (r : Refusal) => elim (fun (x : Refusal) => Nat) 0 1 r

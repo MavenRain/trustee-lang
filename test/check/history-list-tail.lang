@@ -1,0 +1,5 @@
+-- REFUSE_HISTORY_WRITE: pushing two entries to a history List in one step.
+state State := makeState history (times : List Nat)
+
+def pushTwo : (e : Env) -> (s : State) -> State := fun (e : Env) (s : State) =>
+  makeState (cons (now e) (cons (now e) (times s)))

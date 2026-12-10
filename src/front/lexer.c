@@ -157,8 +157,8 @@ static int push_word(Lexer *lx, uint64_t sort, U256 value, size_t start, int lin
   return 1;
 }
 
-/* 0x, 1 to 64 hex digits and u is a U256. 0x and exactly 40 hex digits is an
-   Addr. */
+/* 0x, 1 to 64 hex digits and u is a U256. 0x and 40 hex digits is an Addr.
+   0x and 64 hex digits is a Bytes32. */
 static int lex_hex(Lexer *lx) {
   size_t start = lx->pos;
   int line = lx->line;
@@ -177,10 +177,10 @@ static int lex_hex(Lexer *lx) {
   if (is_ident_char(peek(lx, 0))) {
     return diag_fail(lx->diag, "LEX_CHAR", NULL, "%s:%d:%d: a letter follows a hex literal", lx->source, lx->line, lx->col);
   }
-  if (suffix ? digits == 0 || digits > 64 : digits != 40) {
-    return diag_fail(lx->diag, "LEX_HEX", NULL, "%s:%d:%d: a hex literal is 0x, 1 to 64 hex digits and u (a U256), or 0x and 40 hex digits (an Addr); found %u hex digits", lx->source, line, col, (unsigned)digits);
+  if (suffix ? (digits == 0 || digits > 64) : (digits != 40 && digits != 64)) {
+    return diag_fail(lx->diag, "LEX_HEX", NULL, "%s:%d:%d: a hex literal is 0x, 1 to 64 hex digits and u (a U256), 0x and 40 hex digits (an Addr), or 0x and 64 hex digits (a Bytes32); found %u hex digits", lx->source, line, col, (unsigned)digits);
   }
-  return push_word(lx, suffix ? WORD_U256 : WORD_ADDR, value, start, line, col);
+  return push_word(lx, suffix ? WORD_U256 : digits == 64 ? WORD_BYTES32 : WORD_ADDR, value, start, line, col);
 }
 
 static int lex_nat(Lexer *lx) {

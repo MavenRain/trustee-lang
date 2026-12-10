@@ -9,7 +9,7 @@
 #define VARIES 0xffu
 
 static const char *const OP_NAMES[] = {
-  [OP_NAT] = "Nat", [OP_FLAG] = "Flag", [OP_U256] = "U256", [OP_ADDR] = "Addr", [OP_UNIT] = "Unit", [OP_PROD] = "Prod",
+  [OP_NAT] = "Nat", [OP_FLAG] = "Flag", [OP_U256] = "U256", [OP_ADDR] = "Addr", [OP_BYTES32] = "Bytes32", [OP_UNIT] = "Unit", [OP_PROD] = "Prod",
   [OP_SUM] = "Sum", [OP_OPTION] = "Option", [OP_LIST] = "List",
   [OP_FAMILY] = "?", [OP_UNIT_VAL] = "unit", [OP_FLAG_YES] = "flagYes",
   [OP_FLAG_NO] = "flagNo", [OP_PAIR] = "pair", [OP_INL] = "inl", [OP_INR] = "inr",
@@ -25,7 +25,7 @@ static const char *const OP_NAMES[] = {
   [OP_U256_MUL] = "u256Mul", [OP_U256_DIV] = "u256Div", [OP_U256_LE] = "u256Le",
   [OP_U256_EQ] = "u256Eq", [OP_U256_MIN] = "u256Min", [OP_TO_U256] = "toU256",
   [OP_NAT_DIV] = "natDiv", [OP_NAT_MOD] = "natMod", [OP_FM_LEN] = "len",
-  [OP_ADDR_EQ] = "addrEq", [OP_PROJ] = "?", [OP_KMAP] = "Map", [OP_KMAP_OF] = "mapOf",
+  [OP_ADDR_EQ] = "addrEq", [OP_BYTES32_EQ] = "bytes32Eq", [OP_PROJ] = "?", [OP_KMAP] = "Map", [OP_KMAP_OF] = "mapOf",
   [OP_KMAP_GET] = "mapGet", [OP_KMAP_SET] = "mapSet",
   [OP_INTERVAL] = "I", [OP_TRANSP] = "transp",
   [OP_SYSTEM] = "system", [OP_HCOMP] = "hcomp", [OP_FIN] = "Fin",
@@ -35,13 +35,85 @@ static const char *const OP_NAMES[] = {
   [OP_ADD_FITS] = "AddFits", [OP_MUL_FITS] = "MulFits", [OP_FITS] = "fits",
   [OP_ADD_FITS_OF] = "addFits", [OP_MUL_FITS_OF] = "mulFits", [OP_NAT_MUL] = "natMul",
   [OP_U256_ADD_FITS] = "U256AddFits", [OP_U256_MUL_FITS] = "U256MulFits",
-  [OP_U256_ADD_FITS_OF] = "u256AddFits", [OP_U256_MUL_FITS_OF] = "u256MulFits"
+  [OP_U256_ADD_FITS_OF] = "u256AddFits", [OP_U256_MUL_FITS_OF] = "u256MulFits",
+  [OP_TIME_OP] = "?",
+  [OP_U256_LAW] = "?"
 };
+
+static const char *const TIME_OP_NAMES[TIME_OP_COUNT] = {
+  [TIME_PRED] = "timePred",
+  [TIME_IS_ZERO] = "timeIsZero",
+  [TIME_OF] = "timeOf",
+  [TIME_ADD] = "timeAdd",
+  [TIME_SUB] = "timeSub",
+  [TIME_LE] = "timeLe",
+  [TIME_LT] = "timeLt",
+  [TIME_EQ] = "timeEq",
+  [TIME_MIN] = "timeMin",
+  [TIME_MAX] = "timeMax",
+  [TIME_CLAMP] = "timeClamp",
+  [TIME_ADD_CAP] = "timeAddCap"
+};
+
+static const uint32_t TIME_OP_ARITY[TIME_OP_COUNT] = {
+  [TIME_PRED] = 1u,
+  [TIME_IS_ZERO] = 1u,
+  [TIME_OF] = 1u,
+  [TIME_ADD] = 2u,
+  [TIME_SUB] = 2u,
+  [TIME_LE] = 2u,
+  [TIME_LT] = 2u,
+  [TIME_EQ] = 2u,
+  [TIME_MIN] = 2u,
+  [TIME_MAX] = 2u,
+  [TIME_CLAMP] = 3u,
+  [TIME_ADD_CAP] = 3u
+};
+
+static const char *const U256_LAW_NAMES[U256_LAW_COUNT] = {
+  [U256_ADD_COMM] = "u256AddComm",
+  [U256_ADD_ASSOC] = "u256AddAssoc",
+  [U256_ADD_ZERO] = "u256AddZero",
+  [U256_ADD_SUB_CANCEL] = "u256AddSubCancel",
+  [U256_MIN_SUB] = "u256MinSub",
+  [U256_MIN_COMM] = "u256MinComm",
+  [U256_MIN_LEFT] = "u256MinLeft",
+  [U256_MUL_DIV_MONO] = "u256MulDivMono"
+};
+
+static const uint32_t U256_LAW_ARITY[U256_LAW_COUNT] = {
+  [U256_ADD_COMM] = 4u,
+  [U256_ADD_ASSOC] = 7u,
+  [U256_ADD_ZERO] = 2u,
+  [U256_ADD_SUB_CANCEL] = 4u,
+  [U256_MIN_SUB] = 2u,
+  [U256_MIN_COMM] = 2u,
+  [U256_MIN_LEFT] = 2u,
+  [U256_MUL_DIV_MONO] = 7u
+};
+
+int time_op_by_name(const char *name, TimeOp *out) {
+  uint32_t i;
+  if (name == NULL || strncmp(name, "time", 4u) != 0)
+    return 0;
+  for (i = 0; i < (uint32_t)TIME_OP_COUNT; i++) {
+    if (strcmp(name, TIME_OP_NAMES[i]) == 0) {
+      if (out != NULL)
+        *out = (TimeOp)i;
+      return 1;
+    }
+  }
+  return 0;
+}
+
+uint32_t time_op_arity(TimeOp op) {
+  return (uint32_t)op < (uint32_t)TIME_OP_COUNT ? TIME_OP_ARITY[op] : 0u;
+}
 
 /* The number of arguments of each operation. VARIES: it comes from the
    family tables. */
 static const unsigned char OP_ARITY[] = {
-  [OP_NAT] = 0, [OP_FLAG] = 0, [OP_U256] = 0, [OP_ADDR] = 0, [OP_UNIT] = 0, [OP_PROD] = 2, [OP_SUM] = 2,
+  [OP_NAT] = 0, [OP_FLAG] = 0, [OP_U256] = 0, [OP_ADDR] = 0, [OP_BYTES32] = 0, [OP_UNIT] = 0, [OP_PROD] = 2, [OP_SUM] = 2,
   [OP_OPTION] = 1, [OP_LIST] = 1, [OP_FAMILY] = VARIES,
   [OP_UNIT_VAL] = 0, [OP_FLAG_YES] = 0, [OP_FLAG_NO] = 0, [OP_PAIR] = 2,
   [OP_INL] = 1, [OP_INR] = 1, [OP_NONE] = 0, [OP_SOME] = 1, [OP_NIL] = 0,
@@ -52,7 +124,7 @@ static const unsigned char OP_ARITY[] = {
   [OP_PAYLOAD] = 1, [OP_NAT_ADD] = 3, [OP_NAT_SUB] = 2,
   [OP_NAT_EQ] = 2, [OP_NAT_LE] = 2, [OP_FLAG_IF] = 3, [OP_U256_ADD] = 3,
   [OP_U256_SUB] = 2, [OP_U256_MUL] = 3, [OP_U256_DIV] = 2, [OP_U256_LE] = 2,
-  [OP_U256_EQ] = 2, [OP_U256_MIN] = 2, [OP_TO_U256] = 1, [OP_ADDR_EQ] = 2,
+  [OP_U256_EQ] = 2, [OP_U256_MIN] = 2, [OP_TO_U256] = 1, [OP_ADDR_EQ] = 2, [OP_BYTES32_EQ] = 2,
   [OP_NAT_DIV] = 2, [OP_NAT_MOD] = 2, [OP_FM_LEN] = 2,
   [OP_PROJ] = 1, [OP_KMAP] = 2, [OP_KMAP_OF] = VARIES, [OP_KMAP_GET] = 3, [OP_KMAP_SET] = 4,
   [OP_INTERVAL] = 0, [OP_TRANSP] = 3,
@@ -63,7 +135,7 @@ static const unsigned char OP_ARITY[] = {
   [OP_ADD_FITS] = 2, [OP_MUL_FITS] = 2, [OP_FITS] = 0, [OP_ADD_FITS_OF] = 2,
   [OP_MUL_FITS_OF] = 2, [OP_NAT_MUL] = 3,
   [OP_U256_ADD_FITS] = 2, [OP_U256_MUL_FITS] = 2, [OP_U256_ADD_FITS_OF] = 2,
-  [OP_U256_MUL_FITS_OF] = 2
+  [OP_U256_MUL_FITS_OF] = 2, [OP_TIME_OP] = VARIES, [OP_U256_LAW] = VARIES
 };
 
 typedef enum {
@@ -124,6 +196,13 @@ static Value *new_value(Machine *m, ValKind kind) {
 
 const Value *val_nat(Machine *m, uint64_t n) {
   Value *v = new_value(m, VAL_NAT);
+  if (v != NULL)
+    v->nat = n;
+  return v;
+}
+
+const Value *val_time(Machine *m, uint64_t n) {
+  Value *v = new_value(m, VAL_TIME);
   if (v != NULL)
     v->nat = n;
   return v;
@@ -537,13 +616,45 @@ static int unfold_note(Machine *m, uint32_t index) {
   return 1;
 }
 
+static const Value *time_def_closure(Machine *m, TimeOp op, uint32_t def_idx, const Value *const *args, uint32_t argc) {
+  Value *v = new_value(m, VAL_LAM);
+  const Value **copy = NULL;
+  uint32_t i;
+  if (v == NULL)
+    return NULL;
+  if (argc > 0u) {
+    copy = arena_alloc(m->arena, (size_t)argc * sizeof *copy);
+    if (copy == NULL)
+      return oom(m);
+    for (i = 0; i < argc; i++)
+      copy[i] = args[i];
+  }
+  v->tag = CLOS_TIME_DEF;
+  v->inst = (uint32_t)op;
+  v->field = def_idx;
+  v->args = copy;
+  v->argc = argc;
+  v->name = "t";
+  return v;
+}
+
 const Value *def_value(Machine *m, uint32_t index) {
   DefInfo *d;
+  TimeOp op;
   if (index >= m->def_count)
     return internal(m, "an unknown definition");
   d = &m->defs[index];
   if (!unfold_note(m, index))
     return NULL;
+  if (!m->accel_off && m->has_time && d->origin == ORIGIN_DOMAIN && time_op_by_name(d->name, &op))
+    return time_def_closure(m, op, index, NULL, 0u);
+  if (m->accel_off)
+    return eval_core(m, NULL, d->body);
+  if (m->lower_time) {
+    if (d->lower_value == NULL)
+      d->lower_value = eval_core(m, NULL, d->body);
+    return d->lower_value;
+  }
   if (d->value == NULL)
     d->value = eval_core(m, NULL, d->body);
   return d->value;
@@ -557,6 +668,7 @@ static Scrut scrut_of(const Value *v) {
   case VAL_PAPP:
     return SCRUT_NEUTRAL;
   case VAL_NAT:
+  case VAL_TIME:
   case VAL_WORD:
   case VAL_UNIV:
   case VAL_LAM:
@@ -666,6 +778,7 @@ const Value *apply_value(Machine *m, const Value *fn, const Value *arg) {
     v->arg = arg;
     return v;
   case VAL_NAT:
+  case VAL_TIME:
   case VAL_WORD:
   case VAL_UNIV:
   case VAL_PI:
@@ -959,6 +1072,15 @@ static const Value *fold_family(Machine *m, uint32_t family, const Value *const 
   }
   if (val_is(x, OP_HCOMP) && x->argc == 4u)
     return fold_hcomp(m, family, cases, ncases, x);
+  if (x->kind == VAL_TIME) {
+    uint64_t k;
+    if (!m->has_time || family != m->time_family || ncases < 2u)
+      return internal(m, "a fold of a Time word at another family");
+    acc = cases[0];
+    for (k = 0; k < x->nat && acc != NULL; k++)
+      acc = spend(m, 1) ? apply_value(m, cases[1], acc) : NULL;
+    return acc;
+  }
   if (!val_is(x, OP_CTOR) || x->inst >= m->ctor_count || family >= m->family_count)
     return internal(m, "a fold of a value that is not in the family");
   fam = &m->families[family];
@@ -1101,6 +1223,56 @@ static const Value *elim_square(Machine *m, uint32_t family, const Value *const 
    elim, and for a path field the elim along it (CLOS_FOLD_PATH). A path
    constructor and a squash go to elim_path and elim_square. A neutral x
    and a formal hcomp stay neutral (O22). */
+static int core_uses_var(const Core *c, uint32_t target, uint32_t *budget) {
+  uint32_t i;
+  if (c == NULL)
+    return 0;
+  if (*budget == 0u)
+    return 1;
+  (*budget)--;
+  switch (c->kind) {
+  case CORE_VAR:
+    return c->index == target;
+  case CORE_GLOBAL:
+  case CORE_NAT:
+  case CORE_WORD:
+  case CORE_UNIV:
+  case CORE_IZERO:
+  case CORE_IONE:
+    return 0;
+  case CORE_LAM:
+  case CORE_PLAM:
+  case CORE_PI:
+  case CORE_SIGMA:
+    return core_uses_var(c->a, target, budget) || core_uses_var(c->b, target + 1u, budget);
+  case CORE_PATHP:
+    if (core_uses_var(c->b, target + 1u, budget))
+      return 1;
+    for (i = 0; i < c->argc; i++)
+      if (core_uses_var(c->args[i], target, budget))
+        return 1;
+    return 0;
+  case CORE_APP:
+  case CORE_INEG:
+  case CORE_IMEET:
+  case CORE_IJOIN:
+    return core_uses_var(c->a, target, budget) || core_uses_var(c->b, target, budget);
+  case CORE_PAPP:
+    if (core_uses_var(c->a, target, budget) || core_uses_var(c->b, target, budget))
+      return 1;
+    for (i = 0; i < c->argc; i++)
+      if (core_uses_var(c->args[i], target, budget))
+        return 1;
+    return 0;
+  case CORE_OP:
+    for (i = 0; i < c->argc; i++)
+      if (core_uses_var(c->args[i], target, budget))
+        return 1;
+    return 0;
+  }
+  return 1;
+}
+
 static const Value *elim_family(Machine *m, uint32_t family, const Value *const *a, uint32_t n) {
   const Value *x = a[n - 1u];
   const FamilyInfo *fam;
@@ -1116,6 +1288,37 @@ static const Value *elim_family(Machine *m, uint32_t family, const Value *const 
     return out;
   if (val_is(x, OP_HCOMP))
     return stuck_elim(m, family, a, n);
+  if (x->kind == VAL_TIME) {
+    uint64_t w = x->nat;
+    uint64_t k;
+    if (!m->has_time || family != m->time_family || n < 4u)
+      return internal(m, "an elim of a Time word at another family");
+    if (w == 0u)
+      return a[1];
+    acc = apply_value(m, a[2], val_time(m, w - 1u));
+    if (acc == NULL)
+      return NULL;
+    if (acc->kind == VAL_LAM && acc->tag == CLOS_CORE) {
+      if (acc->body == NULL)
+        return acc->arg;
+      {
+        uint32_t budget = 256u;
+        if (!core_uses_var(acc->body, 0u, &budget)) {
+          const Env *env = env_push(m, acc->env, val_time(m, 0u));
+          return env == NULL ? NULL : eval_core(m, env, acc->body);
+        }
+      }
+    }
+    acc = a[1];
+    for (k = 0; k < w && acc != NULL; k++) {
+      const Value *step;
+      if (!spend(m, 1))
+        return NULL;
+      step = apply_value(m, a[2], val_time(m, k));
+      acc = step == NULL ? NULL : apply_value(m, step, acc);
+    }
+    return acc;
+  }
   if (family >= m->family_count || !val_is(x, OP_CTOR) || x->inst >= m->ctor_count)
     return internal(m, "an elim of a value that is not in the family");
   fam = &m->families[family];
@@ -1581,20 +1784,40 @@ static const Value *kmap_zero(Machine *m, const Value *v) {
   static const U256 zero = {{0, 0, 0, 0}};
   if (val_is(v, OP_FLAG))
     return flag(m, 0);
-  if (val_is(v, OP_U256) || val_is(v, OP_ADDR))
-    return val_word(m, val_is(v, OP_ADDR) ? WORD_ADDR : WORD_U256, &zero);
+  if (m->has_time && val_is(v, OP_FAMILY) && v->inst == m->time_family)
+    return m->accel_off ? val_ctor(m, m->time_zero, NULL, 0u) : val_time(m, 0u);
+  if (val_is(v, OP_U256) || val_is(v, OP_ADDR) || val_is(v, OP_BYTES32))
+    return val_word(m, val_is(v, OP_ADDR) ? WORD_ADDR : val_is(v, OP_BYTES32) ? WORD_BYTES32 : WORD_U256, &zero);
   return val_is(v, OP_NAT) ? val_nat(m, 0) : internal(m, "a map value type that is not a word type");
 }
 
-static int kmap_is_zero(const Value *v) {
+static int as_time_u256(const Machine *m, const Value *v, U256 *out);
+
+static int kmap_is_zero(const Machine *m, const Value *v) {
   static const U256 zero = {{0, 0, 0, 0}};
-  return (v->kind == VAL_NAT && v->nat == 0u) || (v->kind == VAL_WORD && u256_cmp(v->word, &zero) == 0) || val_is(v, OP_FLAG_NO);
+  return (v->kind == VAL_NAT && v->nat == 0u) || (v->kind == VAL_TIME && v->nat == 0u)
+      || (m->has_time && val_is(v, OP_CTOR) && v->inst == m->time_zero && v->argc == 0u)
+      || (v->kind == VAL_WORD && u256_cmp(v->word, &zero) == 0) || val_is(v, OP_FLAG_NO);
 }
 
-/* -1, 0 or 1. A key is a Nat, or a word of the key sort. */
-static int kmap_cmp(const Value *a, const Value *b) {
+static int kmap_key_closed(const Machine *m, const Value *v) {
+  U256 tmp;
+  if (v == NULL)
+    return 0;
+  if (v->kind == VAL_NAT)
+    return 1;
+  if (v->kind == VAL_WORD && v->word != NULL)
+    return 1;
+  return as_time_u256(m, v, &tmp);
+}
+
+/* -1, 0 or 1. A key is a Nat, closed Time, or a word of the key sort. */
+static int kmap_cmp(const Machine *m, const Value *a, const Value *b) {
+  U256 ta, tb;
   if (a->kind == VAL_WORD && b->kind == VAL_WORD)
     return u256_cmp(a->word, b->word);
+  if (as_time_u256(m, a, &ta) && as_time_u256(m, b, &tb))
+    return u256_cmp(&ta, &tb);
   return a->nat < b->nat ? -1 : a->nat > b->nat ? 1 : 0;
 }
 
@@ -1604,10 +1827,12 @@ static const Value *reduce_kmap_get(Machine *m, const Value *const *a, uint32_t 
   uint32_t i;
   if (blocked(m, a[1], OP_KMAP_GET, 0, 0, a, n, &out) || blocked(m, a[2], OP_KMAP_GET, 0, 0, a, n, &out))
     return out;
+  if (!kmap_key_closed(m, a[2]))
+    return val_op(m, VAL_STUCK, OP_KMAP_GET, 0, 0, a, n);
   if (!val_is(a[1], OP_KMAP_OF))
     return internal(m, "a mapGet of a value that is not a map");
   for (i = 0; i + 1u < a[1]->argc; i += 2u) {
-    if (kmap_cmp(a[1]->args[i], a[2]) == 0)
+    if (kmap_cmp(m, a[1]->args[i], a[2]) == 0)
       return a[1]->args[i + 1u];
   }
   return kmap_zero(m, a[0]);
@@ -1625,14 +1850,16 @@ static const Value *reduce_kmap_set(Machine *m, const Value *const *a, uint32_t 
   int placed;
   if (blocked(m, map, OP_KMAP_SET, 0, 0, a, n, &out) || blocked(m, a[2], OP_KMAP_SET, 0, 0, a, n, &out) || blocked(m, a[3], OP_KMAP_SET, 0, 0, a, n, &out))
     return out;
+  if (!kmap_key_closed(m, a[2]))
+    return val_op(m, VAL_STUCK, OP_KMAP_SET, 0, 0, a, n);
   if (!val_is(map, OP_KMAP_OF))
     return internal(m, "a mapSet of a value that is not a map");
   items = arena_alloc(m->arena, ((size_t)map->argc + 2u) * sizeof *items);
   if (items == NULL)
     return oom(m);
-  placed = kmap_is_zero(a[3]);
+  placed = kmap_is_zero(m, a[3]);
   for (i = 0; i + 1u < map->argc; i += 2u) {
-    int order = kmap_cmp(map->args[i], a[2]);
+    int order = kmap_cmp(m, map->args[i], a[2]);
     if (order > 0 && !placed) {
       items[count++] = a[2];
       items[count++] = a[3];
@@ -1661,6 +1888,10 @@ static uint32_t varied_arity(const Machine *m, Op op, uint32_t inst) {
     return block_ctors(m, f) + (f->block_count > 1u ? f->block_count : 0u) + 2u;
   if (op == OP_ELIM)
     return inst + 2u;
+  if (op == OP_TIME_OP)
+    return inst < (uint32_t)TIME_OP_COUNT ? TIME_OP_ARITY[inst] : UINT32_MAX;
+  if (op == OP_U256_LAW)
+    return inst < (uint32_t)U256_LAW_COUNT ? U256_LAW_ARITY[inst] : UINT32_MAX;
   return UINT32_MAX;
 }
 
@@ -1840,6 +2071,168 @@ static const Value *family_field_at(Machine *m, const Value *line, const Value *
   return field_type_at(m, v->inst, field, t, fills);
 }
 
+static int as_time_u256(const Machine *m, const Value *v, U256 *out) {
+  U256 extra, base, one;
+  u256_from_u64(&extra, 0u);
+  u256_from_u64(&one, 1u);
+  while (v != NULL && m->has_time && val_is(v, OP_CTOR) && v->inst == m->time_succ && v->argc == 1u) {
+    if (!u256_add(&extra, &extra, &one))
+      return 0;
+    v = v->args[0];
+  }
+  if (v == NULL)
+    return 0;
+  if (v->kind == VAL_TIME) {
+    u256_from_u64(&base, v->nat);
+  } else if (m->has_time && val_is(v, OP_CTOR) && v->inst == m->time_zero && v->argc == 0u) {
+    u256_from_u64(&base, 0u);
+  } else {
+    return 0;
+  }
+  return u256_add(out, &base, &extra);
+}
+
+/* Materializes an exact closed Time value without saturation: O(1) VAL_TIME
+   for 0..UINT64_MAX, exact tsucc wrappers for small overflow (<= 256 steps
+   above UINT64_MAX), and returns 0 when larger so the caller falls back to
+   unary evaluation (which spends fuel cleanly instead of saturating). */
+static int val_time_try(Machine *m, const U256 *w, const Value **out) {
+  U256 max64, diff;
+  const Value *v;
+  uint64_t k;
+  if (w->limb[1] == 0u && w->limb[2] == 0u && w->limb[3] == 0u) {
+    *out = val_time(m, w->limb[0]);
+    return 1;
+  }
+  if (!m->has_time)
+    return 0;
+  u256_from_u64(&max64, UINT64_MAX);
+  u256_sub(&diff, w, &max64);
+  if (diff.limb[1] != 0u || diff.limb[2] != 0u || diff.limb[3] != 0u || diff.limb[0] > 256u)
+    return 0;
+  v = val_time(m, UINT64_MAX);
+  for (k = 0; k < diff.limb[0] && v != NULL; k++) {
+    const Value *arg[1] = {v};
+    v = val_op(m, VAL_OP, OP_CTOR, m->time_succ, 0u, arg, 1u);
+  }
+  *out = v;
+  return 1;
+}
+
+static const Value *eval_time_fallback(Machine *m, uint32_t def_idx, const Value *const *a, uint32_t n) {
+  DefInfo *d;
+  const Value *fn;
+  uint32_t i;
+  if (def_idx >= m->def_count)
+    return internal(m, "an unknown time definition");
+  d = &m->defs[def_idx];
+  if (m->accel_off) {
+    fn = eval_core(m, NULL, d->body);
+  } else if (m->lower_time) {
+    if (d->lower_value == NULL)
+      d->lower_value = eval_core(m, NULL, d->body);
+    fn = d->lower_value;
+  } else {
+    if (d->value == NULL)
+      d->value = eval_core(m, NULL, d->body);
+    fn = d->value;
+  }
+  for (i = 0; i < n && fn != NULL; i++)
+    fn = apply_value(m, fn, a[i]);
+  return fn;
+}
+
+static const Value *eval_time_op(Machine *m, TimeOp op, uint32_t def_idx, const Value *const *a, uint32_t n) {
+  static const U256 zero = {{0, 0, 0, 0}};
+  static const U256 one = {{1, 0, 0, 0}};
+  U256 w0, w1, w2, r, mx;
+  const Value *res = NULL;
+  if (!spend(m, 1))
+    return NULL;
+  if ((uint32_t)op >= (uint32_t)TIME_OP_COUNT || n != TIME_OP_ARITY[op])
+    return internal(m, "bad time operation arity");
+  if (m->accel_off)
+    return eval_time_fallback(m, def_idx, a, n);
+  switch (op) {
+  case TIME_PRED:
+    if (as_time_u256(m, a[0], &w0)) {
+      u256_sub(&r, &w0, &one);
+      if (val_time_try(m, &r, &res))
+        return res;
+    }
+    break;
+  case TIME_IS_ZERO:
+    if (as_time_u256(m, a[0], &w0))
+      return flag(m, u256_cmp(&w0, &zero) == 0);
+    break;
+  case TIME_OF:
+    if (a[0] != NULL && a[0]->kind == VAL_NAT)
+      return val_time(m, a[0]->nat);
+    break;
+  case TIME_ADD:
+    if (as_time_u256(m, a[0], &w0) && as_time_u256(m, a[1], &w1) && u256_add(&r, &w0, &w1)
+        && val_time_try(m, &r, &res))
+      return res;
+    break;
+  case TIME_SUB:
+    if (as_time_u256(m, a[0], &w0) && as_time_u256(m, a[1], &w1)) {
+      u256_sub(&r, &w0, &w1);
+      if (val_time_try(m, &r, &res))
+        return res;
+    }
+    break;
+  case TIME_LE:
+    if (as_time_u256(m, a[0], &w0) && as_time_u256(m, a[1], &w1))
+      return flag(m, u256_cmp(&w0, &w1) <= 0);
+    break;
+  case TIME_LT:
+    if (as_time_u256(m, a[0], &w0) && as_time_u256(m, a[1], &w1))
+      return flag(m, u256_cmp(&w0, &w1) < 0);
+    break;
+  case TIME_EQ:
+    if (as_time_u256(m, a[0], &w0) && as_time_u256(m, a[1], &w1))
+      return flag(m, u256_cmp(&w0, &w1) == 0);
+    break;
+  case TIME_MIN:
+    if (as_time_u256(m, a[0], &w0) && as_time_u256(m, a[1], &w1)) {
+      u256_min(&r, &w0, &w1);
+      if (val_time_try(m, &r, &res))
+        return res;
+    }
+    break;
+  case TIME_MAX:
+    if (as_time_u256(m, a[0], &w0) && as_time_u256(m, a[1], &w1)) {
+      r = u256_cmp(&w0, &w1) >= 0 ? w0 : w1;
+      if (val_time_try(m, &r, &res))
+        return res;
+    }
+    break;
+  case TIME_CLAMP:
+    if (as_time_u256(m, a[0], &w0) && as_time_u256(m, a[1], &w1) && as_time_u256(m, a[2], &w2)) {
+      mx = u256_cmp(&w0, &w2) >= 0 ? w0 : w2;
+      u256_min(&r, &w1, &mx);
+      if (val_time_try(m, &r, &res))
+        return res;
+    }
+    break;
+  case TIME_ADD_CAP:
+    if (as_time_u256(m, a[0], &w0) && as_time_u256(m, a[1], &w1) && as_time_u256(m, a[2], &w2)) {
+      if (u256_add(&r, &w1, &w2))
+        u256_min(&r, &r, &w0);
+      else
+        r = w0;
+      if (val_time_try(m, &r, &res))
+        return res;
+    }
+    break;
+  case TIME_OP_COUNT:
+    return internal(m, "bad time operation");
+  }
+  if (m->lower_time)
+    return val_op(m, VAL_STUCK, OP_TIME_OP, (uint32_t)op, 0u, a, n);
+  return eval_time_fallback(m, def_idx, a, n);
+}
+
 static const Value *kan_apply(Machine *m, const Value *k, const Value *r) {
   const Value *const *a = k->args;
   const Value *t;
@@ -1941,6 +2334,19 @@ static const Value *kan_apply(Machine *m, const Value *k, const Value *r) {
     return glue_restrict(m, closure_apply(m, a[0], r), a[1]);
   case CLOS_EQUIV_LINE:
     return apply_value(m, apply_value(m, domain_def(m, "Equiv"), a[1]), closure_apply(m, a[0], ival_neg(m, r)));
+  case CLOS_TIME_DEF: {
+    const Value *args[4];
+    uint32_t arity = time_op_arity((TimeOp)k->inst);
+    uint32_t i;
+    if (arity == 0u || arity > 4u || k->argc >= arity)
+      return internal(m, "a time closure with bad arity");
+    for (i = 0; i < k->argc; i++)
+      args[i] = k->args[i];
+    args[k->argc] = r;
+    if (k->argc + 1u < arity)
+      return time_def_closure(m, (TimeOp)k->inst, k->field, args, k->argc + 1u);
+    return eval_time_op(m, (TimeOp)k->inst, k->field, args, arity);
+  }
   case CLOS_CORE:
     break;
   }
@@ -2026,6 +2432,8 @@ static const Value *transp_family(Machine *m, const Value *line, const Value *ph
     sys = sys_map(m, base->args[2], CLOS_SYS_TRANSP, 0, 2, line, phi, NULL);
     return sys == NULL ? NULL : hcomp(m, end, base->args[1], sys, transp(m, line, phi, base->args[3]));
   }
+  if (base->kind == VAL_TIME && val_is(end, OP_FAMILY) && m->has_time && end->inst == m->time_family)
+    return base;
   if (!val_is(base, OP_CTOR) || base->inst >= m->ctor_count || !val_is(end, OP_FAMILY))
     return not_typed(m);
   ctor = &m->ctors[base->inst];
@@ -2061,6 +2469,7 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_UNIT:
   case OP_U256:
   case OP_ADDR:
+  case OP_BYTES32:
   case OP_KMAP:
   case OP_NONZERO:
   case OP_ADD_FITS:
@@ -2149,6 +2558,7 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_U256_MIN:
   case OP_TO_U256:
   case OP_ADDR_EQ:
+  case OP_BYTES32_EQ:
   case OP_NAT_DIV:
   case OP_NAT_MOD:
   case OP_FM_LEN:
@@ -2172,6 +2582,8 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_NAT_MUL:
   case OP_U256_ADD_FITS_OF:
   case OP_U256_MUL_FITS_OF:
+  case OP_TIME_OP:
+  case OP_U256_LAW:
     return internal(m, "a transport along a line that is not a type");
   }
   return transp_stuck(m, line, phi, base);
@@ -2214,6 +2626,7 @@ static const Value *transp(Machine *m, const Value *line, const Value *phi, cons
   case VAL_SIGMA: /* rule 6 */
     return transp_sigma(m, line, face, base);
   case VAL_NAT:
+  case VAL_TIME:
   case VAL_WORD:
   case VAL_LAM:
   case VAL_PLAM:
@@ -2296,6 +2709,102 @@ static const Value *sys_add(Machine *m, const Value *sys, const Value *key, cons
 
 static const Value *constant_line(Machine *m, const Value *v) {
   return kan_closure(m, VAL_PLAM, CLOS_CONST, 0, 1, v, NULL, NULL);
+}
+
+static int is_u256_word(const Value *v) {
+  return v != NULL && v->kind == VAL_WORD && v->nat == WORD_U256 && v->word != NULL;
+}
+
+static const Value *u256_law_refl(Machine *m, const Value *v) {
+  return v == NULL ? NULL : constant_line(m, v);
+}
+
+/* Audited U256 primitive path laws (S4 U6, Q-S4-5b, R-2).
+   At closed U256 words and closed fits evidence, when both ends evaluate to
+   the same closed value, return refl (constant_line) for canonicity.
+   Otherwise stay VAL_STUCK; never call internal(). */
+static const Value *eval_u256_law(Machine *m, U256Law law, const Value *const *a, uint32_t n) {
+  U256 lhs;
+  U256 rhs;
+  U256 t1;
+  U256 t2;
+  U256 zero;
+  if (!spend(m, 1))
+    return NULL;
+  if ((uint32_t)law >= (uint32_t)U256_LAW_COUNT || n != U256_LAW_ARITY[law])
+    return val_op(m, VAL_STUCK, OP_U256_LAW, (uint32_t)law, 0u, a, n);
+  switch (law) {
+  case U256_ADD_COMM:
+    if (is_u256_word(a[0]) && is_u256_word(a[1])
+        && val_is(a[2], OP_FITS) && val_is(a[3], OP_FITS)
+        && u256_add(&lhs, a[0]->word, a[1]->word)
+        && u256_add(&rhs, a[1]->word, a[0]->word)
+        && u256_cmp(&lhs, &rhs) == 0)
+      return u256_law_refl(m, word_value(m, &lhs));
+    break;
+  case U256_ADD_ASSOC:
+    if (is_u256_word(a[0]) && is_u256_word(a[1]) && is_u256_word(a[2])
+        && val_is(a[3], OP_FITS) && val_is(a[4], OP_FITS)
+        && val_is(a[5], OP_FITS) && val_is(a[6], OP_FITS)
+        && u256_add(&t1, a[0]->word, a[1]->word)
+        && u256_add(&lhs, &t1, a[2]->word)
+        && u256_add(&t2, a[1]->word, a[2]->word)
+        && u256_add(&rhs, a[0]->word, &t2)
+        && u256_cmp(&lhs, &rhs) == 0)
+      return u256_law_refl(m, word_value(m, &lhs));
+    break;
+  case U256_ADD_ZERO:
+    u256_from_u64(&zero, 0u);
+    if (is_u256_word(a[0]) && val_is(a[1], OP_FITS)
+        && u256_add(&lhs, a[0]->word, &zero)
+        && u256_cmp(&lhs, a[0]->word) == 0)
+      return u256_law_refl(m, word_value(m, &lhs));
+    break;
+  case U256_ADD_SUB_CANCEL:
+    if (is_u256_word(a[0]) && is_u256_word(a[1]) && val_is(a[3], OP_FITS)
+        && u256_cmp(a[0]->word, a[1]->word) <= 0
+        && u256_sub(&t1, a[1]->word, a[0]->word)
+        && u256_add(&lhs, a[0]->word, &t1)
+        && u256_cmp(&lhs, a[1]->word) == 0)
+      return u256_law_refl(m, word_value(m, &lhs));
+    break;
+  case U256_MIN_SUB:
+    if (is_u256_word(a[0]) && is_u256_word(a[1])
+        && u256_min(&lhs, a[0]->word, a[1]->word)
+        && u256_sub(&t1, a[0]->word, a[1]->word)
+        && u256_sub(&rhs, a[0]->word, &t1)
+        && u256_cmp(&lhs, &rhs) == 0)
+      return u256_law_refl(m, word_value(m, &lhs));
+    break;
+  case U256_MIN_COMM:
+    if (is_u256_word(a[0]) && is_u256_word(a[1])
+        && u256_min(&lhs, a[0]->word, a[1]->word)
+        && u256_min(&rhs, a[1]->word, a[0]->word)
+        && u256_cmp(&lhs, &rhs) == 0)
+      return u256_law_refl(m, word_value(m, &lhs));
+    break;
+  case U256_MIN_LEFT:
+    if (is_u256_word(a[0]) && is_u256_word(a[1])
+        && u256_min(&lhs, a[0]->word, a[1]->word)
+        && u256_cmp(&lhs, a[0]->word) <= 0)
+      return u256_law_refl(m, flag(m, 1));
+    break;
+  case U256_MUL_DIV_MONO:
+    if (is_u256_word(a[0]) && is_u256_word(a[1])
+        && is_u256_word(a[2]) && is_u256_word(a[3])
+        && val_is(a[5], OP_FITS) && val_is(a[6], OP_FITS)
+        && u256_cmp(a[1]->word, a[2]->word) <= 0
+        && u256_mul(&t1, a[0]->word, a[1]->word)
+        && u256_mul(&t2, a[0]->word, a[2]->word)
+        && u256_div(&lhs, &t1, a[3]->word)
+        && u256_div(&rhs, &t2, a[3]->word)
+        && u256_cmp(&lhs, &rhs) <= 0)
+      return u256_law_refl(m, flag(m, 1));
+    break;
+  case U256_LAW_COUNT:
+    break;
+  }
+  return val_op(m, VAL_STUCK, OP_U256_LAW, (uint32_t)law, 0u, a, n);
 }
 
 static const Value *hcomp_stuck(Machine *m, const Value *ty, const Value *phi, const Value *sys, const Value *base) {
@@ -2390,6 +2899,8 @@ static int same_head_at(Machine *m, const Value *b, const Value *v) {
     return 0;
   if (v->kind == VAL_NAT)
     return x->kind == VAL_NAT && x->nat == v->nat;
+  if (v->kind == VAL_TIME)
+    return x->kind == VAL_TIME && x->nat == v->nat;
   if (v->kind == VAL_WORD) /* R27: a word literal is a base value */
     return x->kind == VAL_WORD && x->nat == v->nat && u256_cmp(x->word, v->word) == 0;
   return x->kind == VAL_OP && x->op == v->op && x->inst == v->inst && x->argc == v->argc;
@@ -2520,6 +3031,7 @@ static const Value *hcomp(Machine *m, const Value *ty, const Value *phi, const V
   case VAL_UNIV:
     return hcomp_univ(m, face, sys, base);
   case VAL_NAT:
+  case VAL_TIME:
   case VAL_WORD:
   case VAL_LAM:
   case VAL_PLAM:
@@ -2543,6 +3055,12 @@ static const Value *reduce_ctor(Machine *m, uint32_t inst, uint32_t field, const
   const Value *sys;
   uint32_t i;
   uint32_t k;
+  if (!m->accel_off && m->has_time) {
+    if (inst == m->time_zero && n == 0u)
+      return val_time(m, 0u);
+    if (inst == m->time_succ && n == 1u && a[0] != NULL && a[0]->kind == VAL_TIME && a[0]->nat < UINT64_MAX)
+      return val_time(m, a[0]->nat + 1u);
+  }
   if (inst >= m->ctor_count || m->ctors[inst].boundary == NULL)
     return val_op(m, VAL_OP, OP_CTOR, inst, field, a, n);
   for (i = 0; i < n; i++) {
@@ -2814,6 +3332,7 @@ static const Value *val_isubst_mode(Machine *m, const Value *v, uint32_t level, 
     break;
   case VAL_UNIV:
   case VAL_NAT:
+  case VAL_TIME:
   case VAL_WORD:
   case VAL_VAR:
     break;
@@ -3072,6 +3591,7 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
   case OP_FLAG:
   case OP_U256:
   case OP_ADDR:
+  case OP_BYTES32:
   case OP_UNIT:
   case OP_PROD:
   case OP_SUM:
@@ -3171,6 +3691,7 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
   case OP_U256_LE:
   case OP_U256_EQ:
   case OP_ADDR_EQ:
+  case OP_BYTES32_EQ:
     return word_test(m, op, a, n);
   case OP_TO_U256:
     return to_u256(m, a, n);
@@ -3197,6 +3718,10 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
     return reduce_glue_elem(m, a, n);
   case OP_UNGLUE:
     return reduce_unglue(m, a, n);
+  case OP_TIME_OP:
+    return inst < (uint32_t)TIME_OP_COUNT ? eval_time_op(m, (TimeOp)inst, m->time_defs[inst], a, n) : internal(m, "an unknown time operation");
+  case OP_U256_LAW:
+    return inst < (uint32_t)U256_LAW_COUNT ? eval_u256_law(m, (U256Law)inst, a, n) : internal(m, "an unknown U256 law");
   }
   return internal(m, "an unknown operation");
 }
@@ -3379,12 +3904,37 @@ static int conv_loop(Machine *m, uint32_t level, const Value *a, const Value *b)
       return conv_pair(m, level, a, b);
     if ((val_is(b, OP_PAIR) || val_is(b, OP_PACK)) && scrut_of(a) == SCRUT_NEUTRAL)
       return conv_pair(m, level, b, a);
+    if (a->kind == VAL_TIME && val_is(b, OP_CTOR) && m->has_time) {
+      if (b->inst == m->time_zero && b->argc == 0u)
+        return a->nat == 0u;
+      if (b->inst == m->time_succ && b->argc == 1u) {
+        if (a->nat == 0u)
+          return 0;
+        a = val_time(m, a->nat - 1u);
+        b = b->args[0];
+        continue;
+      }
+      return 0;
+    }
+    if (b->kind == VAL_TIME && val_is(a, OP_CTOR) && m->has_time) {
+      if (a->inst == m->time_zero && a->argc == 0u)
+        return b->nat == 0u;
+      if (a->inst == m->time_succ && a->argc == 1u) {
+        if (b->nat == 0u)
+          return 0;
+        b = val_time(m, b->nat - 1u);
+        a = a->args[0];
+        continue;
+      }
+      return 0;
+    }
     if (a->kind != b->kind)
       return 0;
     switch (a->kind) {
     case VAL_WORD:
       return a->nat == b->nat && u256_cmp(a->word, b->word) == 0;
     case VAL_NAT:
+    case VAL_TIME:
     case VAL_UNIV:
     case VAL_VAR:
       return a->nat == b->nat;
@@ -3603,10 +4153,50 @@ static const Core *quote_op(Machine *m, uint32_t level, const Value *v) {
   return c;
 }
 
+static const Core *quote_time(Machine *m, uint64_t n) {
+  const Core **args;
+  const Core *nat;
+  Core *c;
+  if (n == 0u && m->has_time) {
+    c = new_core(m, CORE_OP);
+    if (c == NULL)
+      return NULL;
+    c->op = OP_CTOR;
+    c->inst = m->time_zero;
+    return c;
+  }
+  nat = core_leaf(m, CORE_NAT, n);
+  if (nat == NULL)
+    return NULL;
+  if (m->has_time && m->time_defs[TIME_OF] < m->def_count) {
+    Core *fn = new_core(m, CORE_GLOBAL);
+    if (fn == NULL)
+      return NULL;
+    fn->index = m->time_defs[TIME_OF];
+    return core_pair(m, CORE_APP, fn, nat);
+  }
+  args = arena_alloc(m->arena, 1u * sizeof *args);
+  if (args == NULL) {
+    oom(m);
+    return NULL;
+  }
+  c = new_core(m, CORE_OP);
+  if (c == NULL)
+    return NULL;
+  args[0] = nat;
+  c->op = OP_TIME_OP;
+  c->inst = (uint32_t)TIME_OF;
+  c->args = args;
+  c->argc = 1u;
+  return c;
+}
+
 static const Core *quote_inner(Machine *m, uint32_t level, const Value *v) {
   switch (v->kind) {
   case VAL_NAT:
     return core_leaf(m, CORE_NAT, v->nat);
+  case VAL_TIME:
+    return quote_time(m, v->nat);
   case VAL_WORD:
     return core_word(m, v);
   case VAL_UNIV:
@@ -3653,6 +4243,10 @@ const char *op_name(const Machine *m, Op op, uint32_t inst, uint32_t field) {
     return inst < m->ctor_count ? m->ctors[inst].name : "?";
   if (op == OP_PROJ)
     return inst < m->ctor_count && field < m->ctors[inst].field_count ? m->ctors[inst].fields[field].name : "?";
+  if (op == OP_TIME_OP)
+    return inst < (uint32_t)TIME_OP_COUNT ? TIME_OP_NAMES[inst] : "?";
+  if (op == OP_U256_LAW)
+    return inst < (uint32_t)U256_LAW_COUNT ? U256_LAW_NAMES[inst] : "?";
   return (size_t)op < sizeof OP_NAMES / sizeof OP_NAMES[0] ? OP_NAMES[op] : "?";
 }
 
@@ -3725,6 +4319,12 @@ static int print_name_taken(const Printer *p, const char *name) {
   for (size_t i = 0; i < sizeof OP_NAMES / sizeof OP_NAMES[0]; i++)
     if (strcmp(OP_NAMES[i], name) == 0)
       return 1;
+  for (uint32_t i = 0; i < (uint32_t)TIME_OP_COUNT; i++)
+    if (strcmp(TIME_OP_NAMES[i], name) == 0)
+      return 1;
+  for (uint32_t i = 0; i < (uint32_t)U256_LAW_COUNT; i++)
+    if (strcmp(U256_LAW_NAMES[i], name) == 0)
+      return 1;
   for (uint32_t i = 0; i < p->m->family_count; i++)
     if (strcmp(p->m->families[i].name, name) == 0)
       return 1;
@@ -3783,6 +4383,7 @@ static void print_binder(Printer *p, const Value *v) {
     put(p, ") ");
     break;
   case VAL_NAT:
+  case VAL_TIME:
   case VAL_WORD:
   case VAL_UNIV:
   case VAL_OP:
@@ -3903,6 +4504,7 @@ static void print_other(Printer *p, const Value *v, int atom) {
   }
   switch (v->kind) {
   case VAL_NAT:
+  case VAL_TIME:
     snprintf(num, sizeof num, "%llu", (unsigned long long)v->nat);
     put(p, num);
     return;
@@ -3955,6 +4557,7 @@ static void print_other(Printer *p, const Value *v, int atom) {
     print_value(p, v->arg, 1);
     break;
   case VAL_NAT:
+  case VAL_TIME:
   case VAL_WORD:
   case VAL_VAR:
   case VAL_OP:

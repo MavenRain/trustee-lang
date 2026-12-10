@@ -4,8 +4,10 @@
    hint) or its type is inferred. Two types are equal when their normal forms
    are equal (front/eval.c). The checker writes core terms (front/core.h). */
 #include "front/check.h"
+#include "front/contract.h"
 #include "front/lexer.h"
 #include "front/parser.h"
+#include "ir.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -105,6 +107,7 @@ typedef enum {
   RULE_NAT2,
   RULE_U256_2,
   RULE_ADDR2,
+  RULE_BYTES32_2,
   RULE_TO_U256,
   RULE_LEN, /* S3: len A r */
   RULE_FLAG_IF,
@@ -124,6 +127,7 @@ typedef enum {
   RULE_GLUE,
   RULE_GLUE_ELEM,
   RULE_UNGLUE,
+  RULE_U256_LAW       /* S4 U6, Q-S4-5b, R-2: audited U256 primitive path law */
 } Rule;
 
 typedef struct {
@@ -132,20 +136,21 @@ typedef struct {
   Rule rule;
   Op op;
   Op result;     /* VALUE0, NAT2, U256_2, ADDR2, TO_U256, DIV, FITS_TYPE: the result or base type. EMPTY, INJ: the type former. NAT_FITS, FITS_OF: the evidence former. */
-  uint32_t part; /* INJ, PART, SIGMA_PART: 0 or 1 */
+  uint32_t part; /* INJ, PART, SIGMA_PART: 0 or 1; U256_LAW: U256Law index */
   Vis vis;
 } Builtin;
 
 static const Builtin BUILTINS[] = {
-  {"Nat", 0, RULE_TYPE0, OP_NAT, OP_NAT, 0, VIS_INTERNAL},
-  {"Flag", 0, RULE_TYPE0, OP_FLAG, OP_NAT, 0, VIS_INTERNAL},
-  {"U256", 0, RULE_TYPE0, OP_U256, OP_NAT, 0, VIS_INTERNAL},
-  {"Addr", 0, RULE_TYPE0, OP_ADDR, OP_NAT, 0, VIS_INTERNAL},
+  {"Nat", 0, RULE_TYPE0, OP_NAT, OP_NAT, 0, VIS_GUEST},
+  {"Flag", 0, RULE_TYPE0, OP_FLAG, OP_NAT, 0, VIS_GUEST},
+  {"U256", 0, RULE_TYPE0, OP_U256, OP_NAT, 0, VIS_GUEST},
+  {"Addr", 0, RULE_TYPE0, OP_ADDR, OP_NAT, 0, VIS_GUEST},
+  {"Bytes32", 0, RULE_TYPE0, OP_BYTES32, OP_NAT, 0, VIS_GUEST},
   {"Unit", 0, RULE_TYPE0, OP_UNIT, OP_NAT, 0, VIS_GUEST},
   {"Prod", 2, RULE_TYPE2, OP_PROD, OP_NAT, 0, VIS_GUEST},
   {"Sum", 2, RULE_TYPE2, OP_SUM, OP_NAT, 0, VIS_GUEST},
   {"Option", 1, RULE_TYPE1, OP_OPTION, OP_NAT, 0, VIS_GUEST},
-  {"List", 1, RULE_TYPE1, OP_LIST, OP_NAT, 0, VIS_CELL},
+  {"List", 1, RULE_TYPE1, OP_LIST, OP_NAT, 0, VIS_GUEST},
   {"Fin", 1, RULE_FIN, OP_FIN, OP_NAT, 0, VIS_INTERNAL},
   {"finAdd", 3, RULE_FIN_OP, OP_FIN_ADD, OP_FIN, 0, VIS_INTERNAL},
   {"finNeg", 2, RULE_FIN_OP, OP_FIN_NEG, OP_FIN, 0, VIS_INTERNAL},
@@ -155,15 +160,15 @@ static const Builtin BUILTINS[] = {
   {"PathP", 3, RULE_PATHP, OP_INTERVAL, OP_NAT, 0, VIS_GUEST},
   {"Path", 3, RULE_PATH, OP_INTERVAL, OP_NAT, 0, VIS_GUEST},
   {"unit", 0, RULE_VALUE0, OP_UNIT_VAL, OP_UNIT, 0, VIS_GUEST},
-  {"flagYes", 0, RULE_VALUE0, OP_FLAG_YES, OP_FLAG, 0, VIS_INTERNAL},
-  {"flagNo", 0, RULE_VALUE0, OP_FLAG_NO, OP_FLAG, 0, VIS_INTERNAL},
+  {"flagYes", 0, RULE_VALUE0, OP_FLAG_YES, OP_FLAG, 0, VIS_GUEST},
+  {"flagNo", 0, RULE_VALUE0, OP_FLAG_NO, OP_FLAG, 0, VIS_GUEST},
   {"pair", 2, RULE_PAIR, OP_PAIR, OP_PROD, 0, VIS_GUEST},
   {"inl", 1, RULE_INJ, OP_INL, OP_SUM, 0, VIS_GUEST},
   {"inr", 1, RULE_INJ, OP_INR, OP_SUM, 1, VIS_GUEST},
   {"none", 0, RULE_EMPTY, OP_NONE, OP_OPTION, 0, VIS_GUEST},
-  {"nil", 0, RULE_EMPTY, OP_NIL, OP_LIST, 0, VIS_CELL},
+  {"nil", 0, RULE_EMPTY, OP_NIL, OP_LIST, 0, VIS_GUEST},
   {"some", 1, RULE_SOME, OP_SOME, OP_OPTION, 0, VIS_GUEST},
-  {"cons", 2, RULE_CONS, OP_CONS, OP_LIST, 0, VIS_CELL},
+  {"cons", 2, RULE_CONS, OP_CONS, OP_LIST, 0, VIS_GUEST},
   {"pack", 2, RULE_PACK, OP_PACK, OP_NAT, 0, VIS_GUEST},
   {"refl", 0, RULE_REFL, OP_INTERVAL, OP_NAT, 0, VIS_GUEST},
   {"first", 1, RULE_PART, OP_FIRST, OP_PROD, 0, VIS_GUEST},
@@ -187,39 +192,48 @@ static const Builtin BUILTINS[] = {
   {"Glue", 3, RULE_GLUE, OP_GLUE, OP_NAT, 0, VIS_GUEST},
   {"glue", 2, RULE_GLUE_ELEM, OP_GLUE_ELEM, OP_NAT, 0, VIS_GUEST},
   {"unglue", 1, RULE_UNGLUE, OP_UNGLUE, OP_NAT, 0, VIS_GUEST},
-  {"natAdd", 3, RULE_NAT_FITS, OP_NAT_ADD, OP_ADD_FITS, 0, VIS_INTERNAL},
-  {"natMul", 3, RULE_NAT_FITS, OP_NAT_MUL, OP_MUL_FITS, 0, VIS_INTERNAL},
-  {"AddFits", 2, RULE_FITS_TYPE, OP_ADD_FITS, OP_NAT, 0, VIS_INTERNAL},
-  {"MulFits", 2, RULE_FITS_TYPE, OP_MUL_FITS, OP_NAT, 0, VIS_INTERNAL},
-  {"fits", 0, RULE_FITS, OP_FITS, OP_NAT, 0, VIS_INTERNAL},
-  {"addFits", 2, RULE_FITS_OF, OP_ADD_FITS_OF, OP_ADD_FITS, 0, VIS_INTERNAL},
-  {"mulFits", 2, RULE_FITS_OF, OP_MUL_FITS_OF, OP_MUL_FITS, 0, VIS_INTERNAL},
-  {"natSub", 2, RULE_NAT2, OP_NAT_SUB, OP_NAT, 0, VIS_INTERNAL},
-  {"natEq", 2, RULE_NAT2, OP_NAT_EQ, OP_FLAG, 0, VIS_INTERNAL},
-  {"natLe", 2, RULE_NAT2, OP_NAT_LE, OP_FLAG, 0, VIS_INTERNAL},
-  {"u256Add", 3, RULE_NAT_FITS, OP_U256_ADD, OP_U256_ADD_FITS, 0, VIS_INTERNAL},
-  {"u256Mul", 3, RULE_NAT_FITS, OP_U256_MUL, OP_U256_MUL_FITS, 0, VIS_INTERNAL},
-  {"U256AddFits", 2, RULE_FITS_TYPE, OP_U256_ADD_FITS, OP_U256, 0, VIS_INTERNAL},
-  {"U256MulFits", 2, RULE_FITS_TYPE, OP_U256_MUL_FITS, OP_U256, 0, VIS_INTERNAL},
-  {"u256AddFits", 2, RULE_FITS_OF, OP_U256_ADD_FITS_OF, OP_U256_ADD_FITS, 0, VIS_INTERNAL},
-  {"u256MulFits", 2, RULE_FITS_OF, OP_U256_MUL_FITS_OF, OP_U256_MUL_FITS, 0, VIS_INTERNAL},
-  {"u256Sub", 2, RULE_U256_2, OP_U256_SUB, OP_U256, 0, VIS_INTERNAL},
-  {"u256Div", 2, RULE_DIV, OP_U256_DIV, OP_U256, 0, VIS_INTERNAL},
-  {"u256Le", 2, RULE_U256_2, OP_U256_LE, OP_FLAG, 0, VIS_INTERNAL},
-  {"u256Eq", 2, RULE_U256_2, OP_U256_EQ, OP_FLAG, 0, VIS_INTERNAL},
-  {"u256Min", 2, RULE_U256_2, OP_U256_MIN, OP_U256, 0, VIS_INTERNAL},
-  {"toU256", 1, RULE_TO_U256, OP_TO_U256, OP_U256, 0, VIS_INTERNAL},
-  {"addrEq", 2, RULE_ADDR2, OP_ADDR_EQ, OP_FLAG, 0, VIS_INTERNAL},
-  {"flagIf", 3, RULE_FLAG_IF, OP_FLAG_IF, OP_FLAG, 0, VIS_INTERNAL},
-  {"Map", 2, RULE_KMAP, OP_KMAP, OP_NAT, 0, VIS_INTERNAL},
-  {"mapEmpty", 0, RULE_EMPTY, OP_KMAP_OF, OP_KMAP, 0, VIS_INTERNAL},
-  {"mapGet", 2, RULE_KMAP_GET, OP_KMAP_GET, OP_KMAP, 0, VIS_INTERNAL},
-  {"mapSet", 3, RULE_KMAP_SET, OP_KMAP_SET, OP_KMAP, 0, VIS_INTERNAL},
-  {"natDiv", 2, RULE_DIV, OP_NAT_DIV, OP_NAT, 0, VIS_INTERNAL},
-  {"natMod", 2, RULE_DIV, OP_NAT_MOD, OP_NAT, 0, VIS_INTERNAL},
-  {"NonZero", 1, RULE_NONZERO, OP_NONZERO, OP_NAT, 0, VIS_INTERNAL},
-  {"nonZero", 1, RULE_NONZERO_OF, OP_NONZERO_OF, OP_OPTION, 0, VIS_INTERNAL},
-  {"nonZeroValue", 1, RULE_NONZERO_VALUE, OP_NONZERO_VALUE, OP_NAT, 0, VIS_INTERNAL},
+  {"natAdd", 3, RULE_NAT_FITS, OP_NAT_ADD, OP_ADD_FITS, 0, VIS_GUEST},
+  {"natMul", 3, RULE_NAT_FITS, OP_NAT_MUL, OP_MUL_FITS, 0, VIS_GUEST},
+  {"AddFits", 2, RULE_FITS_TYPE, OP_ADD_FITS, OP_NAT, 0, VIS_GUEST},
+  {"MulFits", 2, RULE_FITS_TYPE, OP_MUL_FITS, OP_NAT, 0, VIS_GUEST},
+  {"fits", 0, RULE_FITS, OP_FITS, OP_NAT, 0, VIS_GUEST},
+  {"addFits", 2, RULE_FITS_OF, OP_ADD_FITS_OF, OP_ADD_FITS, 0, VIS_GUEST},
+  {"mulFits", 2, RULE_FITS_OF, OP_MUL_FITS_OF, OP_MUL_FITS, 0, VIS_GUEST},
+  {"natSub", 2, RULE_NAT2, OP_NAT_SUB, OP_NAT, 0, VIS_GUEST},
+  {"natEq", 2, RULE_NAT2, OP_NAT_EQ, OP_FLAG, 0, VIS_GUEST},
+  {"natLe", 2, RULE_NAT2, OP_NAT_LE, OP_FLAG, 0, VIS_GUEST},
+  {"u256Add", 3, RULE_NAT_FITS, OP_U256_ADD, OP_U256_ADD_FITS, 0, VIS_GUEST},
+  {"u256Mul", 3, RULE_NAT_FITS, OP_U256_MUL, OP_U256_MUL_FITS, 0, VIS_GUEST},
+  {"U256AddFits", 2, RULE_FITS_TYPE, OP_U256_ADD_FITS, OP_U256, 0, VIS_GUEST},
+  {"U256MulFits", 2, RULE_FITS_TYPE, OP_U256_MUL_FITS, OP_U256, 0, VIS_GUEST},
+  {"u256AddFits", 2, RULE_FITS_OF, OP_U256_ADD_FITS_OF, OP_U256_ADD_FITS, 0, VIS_GUEST},
+  {"u256MulFits", 2, RULE_FITS_OF, OP_U256_MUL_FITS_OF, OP_U256_MUL_FITS, 0, VIS_GUEST},
+  {"u256Sub", 2, RULE_U256_2, OP_U256_SUB, OP_U256, 0, VIS_GUEST},
+  {"u256Div", 2, RULE_DIV, OP_U256_DIV, OP_U256, 0, VIS_GUEST},
+  {"u256Le", 2, RULE_U256_2, OP_U256_LE, OP_FLAG, 0, VIS_GUEST},
+  {"u256Eq", 2, RULE_U256_2, OP_U256_EQ, OP_FLAG, 0, VIS_GUEST},
+  {"u256Min", 2, RULE_U256_2, OP_U256_MIN, OP_U256, 0, VIS_GUEST},
+  {"u256AddComm", 4, RULE_U256_LAW, OP_U256_LAW, OP_U256, U256_ADD_COMM, VIS_GUEST},
+  {"u256AddAssoc", 7, RULE_U256_LAW, OP_U256_LAW, OP_U256, U256_ADD_ASSOC, VIS_GUEST},
+  {"u256AddZero", 2, RULE_U256_LAW, OP_U256_LAW, OP_U256, U256_ADD_ZERO, VIS_GUEST},
+  {"u256AddSubCancel", 4, RULE_U256_LAW, OP_U256_LAW, OP_U256, U256_ADD_SUB_CANCEL, VIS_GUEST},
+  {"u256MinSub", 2, RULE_U256_LAW, OP_U256_LAW, OP_U256, U256_MIN_SUB, VIS_GUEST},
+  {"u256MinComm", 2, RULE_U256_LAW, OP_U256_LAW, OP_U256, U256_MIN_COMM, VIS_GUEST},
+  {"u256MinLeft", 2, RULE_U256_LAW, OP_U256_LAW, OP_FLAG, U256_MIN_LEFT, VIS_GUEST},
+  {"u256MulDivMono", 7, RULE_U256_LAW, OP_U256_LAW, OP_FLAG, U256_MUL_DIV_MONO, VIS_GUEST},
+  {"toU256", 1, RULE_TO_U256, OP_TO_U256, OP_U256, 0, VIS_GUEST},
+  {"addrEq", 2, RULE_ADDR2, OP_ADDR_EQ, OP_FLAG, 0, VIS_GUEST},
+  {"bytes32Eq", 2, RULE_BYTES32_2, OP_BYTES32_EQ, OP_FLAG, 0, VIS_GUEST},
+  {"flagIf", 3, RULE_FLAG_IF, OP_FLAG_IF, OP_FLAG, 0, VIS_GUEST},
+  {"Map", 2, RULE_KMAP, OP_KMAP, OP_NAT, 0, VIS_GUEST},
+  {"mapEmpty", 0, RULE_EMPTY, OP_KMAP_OF, OP_KMAP, 0, VIS_GUEST},
+  {"mapGet", 2, RULE_KMAP_GET, OP_KMAP_GET, OP_KMAP, 0, VIS_GUEST},
+  {"mapSet", 3, RULE_KMAP_SET, OP_KMAP_SET, OP_KMAP, 0, VIS_GUEST},
+  {"natDiv", 2, RULE_DIV, OP_NAT_DIV, OP_NAT, 0, VIS_GUEST},
+  {"natMod", 2, RULE_DIV, OP_NAT_MOD, OP_NAT, 0, VIS_GUEST},
+  {"NonZero", 1, RULE_NONZERO, OP_NONZERO, OP_NAT, 0, VIS_GUEST},
+  {"nonZero", 1, RULE_NONZERO_OF, OP_NONZERO_OF, OP_OPTION, 0, VIS_GUEST},
+  {"nonZeroValue", 1, RULE_NONZERO_VALUE, OP_NONZERO_VALUE, OP_NAT, 0, VIS_GUEST},
   {"len", 2, RULE_LEN, OP_FM_LEN, OP_NAT, 0, VIS_GUEST},
 };
 
@@ -694,9 +708,34 @@ static const Core *infer_path(Call *k, uint32_t i, const Value **type) {
   return *type != NULL && (*type)->kind == VAL_PATHP ? p : nul(FAIL(k->c, "TYPE_MISMATCH", "%s needs a path of type PathP L a b, found a term of type %s", k->b->name, show(k->c, *type)));
 }
 
+static int guest(const Checker *c);
+static uint32_t find_family(const Machine *m, const char *name);
+static int is_family(const Value *t, uint32_t family);
+
+static int is_time_type(const Machine *m, const Value *t) {
+  return m != NULL && m->has_time && val_is(t, OP_FAMILY) && t->inst == m->time_family;
+}
+
+/* Word types admitted in storage Lists and history Lists (Q-S4-4, S4 U9). */
+static int is_word_type(const Machine *m, const Value *t) {
+  return t != NULL && (val_is(t, OP_NAT) || val_is(t, OP_FLAG) || val_is(t, OP_U256) || val_is(t, OP_ADDR) || val_is(t, OP_BYTES32) || is_time_type(m, t));
+}
+
+/* Host ABI list elements admitted in guest mode (Q-S4-2, Q-S4-4): Out and
+   word types. General guest lists keep REFUSE_CELL (use FreeMon). */
+static int host_list_elem(const Checker *c, const Value *t) {
+  uint32_t out;
+  if (is_word_type(c->m, t))
+    return 1;
+  out = find_family(c->m, "Out");
+  return out != NO_FAMILY && is_family(t, out);
+}
+
 static const Core *rule_type1(Call *k) {
   uint64_t level = 0;
   const Core *a = check_type(k->c, k->args[0], &level);
+  if (a != NULL && k->b->op == OP_LIST && guest(k->c) && !host_list_elem(k->c, here(k->c, a)))
+    return nul(FAIL(k->c, "REFUSE_CELL", "List is a cons-list name, not a cell monad; a guest program uses FreeMon of domain/domain.lang (rule R1)"));
   k->type = val_univ(k->c->m, level);
   return op3(k->c, k->b->op, 0, 1, a, NULL, NULL);
 }
@@ -768,6 +807,8 @@ static const Core *rule_inj(Call *k) {
 static const Core *rule_empty(Call *k) {
   if (!val_is(k->hint, k->b->result))
     return need_type(k, k->b->result == OP_OPTION ? "Option A" : k->b->result == OP_KMAP ? "Map K V" : "List A");
+  if (k->b->op == OP_NIL && guest(k->c) && !host_list_elem(k->c, k->hint->args[0]))
+    return nul(FAIL(k->c, "REFUSE_CELL", "nil is a cons-list name, not a cell monad; a guest program uses FreeMon of domain/domain.lang (rule R1)"));
   k->type = k->hint;
   return op3(k->c, k->b->op, 0, 0, NULL, NULL, NULL);
 }
@@ -784,8 +825,12 @@ static const Core *rule_cons(Call *k) {
   Checker *c = k->c;
   const Value *a = val_is(k->hint, OP_LIST) ? k->hint->args[0] : NULL;
   const Core *x = a != NULL ? check(c, k->args[0], a) : infer(c, k->args[0], &a);
-  const Value *list = tyop(c, OP_LIST, 1, a, NULL, NULL);
-  const Core *xs = x == NULL ? NULL : check(c, k->args[1], list);
+  const Value *list;
+  const Core *xs;
+  if (x != NULL && guest(c) && !host_list_elem(c, a))
+    return nul(FAIL(c, "REFUSE_CELL", "cons is a cons-list name, not a cell monad; a guest program uses FreeMon of domain/domain.lang (rule R1)"));
+  list = tyop(c, OP_LIST, 1, a, NULL, NULL);
+  xs = x == NULL ? NULL : check(c, k->args[1], list);
   k->type = list;
   return op3(c, OP_CONS, 0, 2, x, xs, NULL);
 }
@@ -1023,6 +1068,8 @@ static const Core *rule_pure(Call *k) {
   const Value *a = NULL;
   if (!carrier_of(k->hint, &carrier, &a))
     return need_type(k, "Option A, List A or Sum E A");
+  if (carrier == CARRIER_LIST && guest(k->c) && !host_list_elem(k->c, a))
+    return nul(FAIL(k->c, "REFUSE_CELL", "pure on List is a cons-list operation, not a cell monad; a guest program uses FreeMon of domain/domain.lang (rule R1)"));
   k->type = k->hint;
   return op3(k->c, OP_PURE, carrier, 1, check(k->c, k->args[0], a), NULL, NULL);
 }
@@ -1042,7 +1089,13 @@ static const Core *rule_map(Call *k) {
     return NULL;
   if (!carrier_of(mt, &carrier, &a))
     return not_carrier(k, mt);
-  f = fn_into(c, k->args[0], a, carrier_of(k->hint, &hint_carrier, &hint_elem) ? hint_elem : NULL, &b);
+  if (carrier == CARRIER_LIST && guest(c) && !host_list_elem(c, a))
+    return nul(FAIL(c, "REFUSE_CELL", "map on List is a cons-list operation, not a cell monad; a guest program uses FreeMon of domain/domain.lang (rule R1)"));
+  f = fn_into(c, k->args[0], a, carrier_of(k->hint, &hint_carrier, &hint_elem) && hint_carrier == carrier ? hint_elem : NULL, &b);
+  if (f == NULL)
+    return NULL;
+  if (carrier == CARRIER_LIST && guest(c) && !host_list_elem(c, b))
+    return nul(FAIL(c, "REFUSE_CELL", "map on List is a cons-list operation, not a cell monad; a guest program uses FreeMon of domain/domain.lang (rule R1)"));
   k->type = carried(c, mt, b);
   return op3(c, OP_MAP, carrier, 2, f, x, NULL);
 }
@@ -1062,11 +1115,15 @@ static const Core *rule_bind(Call *k) {
     return NULL;
   if (!carrier_of(mt, &carrier, &a))
     return not_carrier(k, mt);
+  if (carrier == CARRIER_LIST && guest(c) && !host_list_elem(c, a))
+    return nul(FAIL(c, "REFUSE_CELL", "bind on List is a cons-list operation, not a cell monad; a guest program uses FreeMon of domain/domain.lang (rule R1)"));
   f = fn_into(c, k->args[1], a, k->hint, &res);
   if (f == NULL)
     return NULL;
   if (!carrier_of(res, &result_carrier, &b) || result_carrier != carrier)
     return nul(FAIL(c, "TYPE_MISMATCH", "bind needs a function into the carrier of %s, found one into %s", show(c, mt), show(c, res)));
+  if (carrier == CARRIER_LIST && guest(c) && !host_list_elem(c, b))
+    return nul(FAIL(c, "REFUSE_CELL", "bind on List is a cons-list operation, not a cell monad; a guest program uses FreeMon of domain/domain.lang (rule R1)"));
   if (carrier == CARRIER_SUM && !conv_values(c->m, c->level, mt->args[0], res->args[0]))
     return nul(FAIL(c, "TYPE_MISMATCH", "bind must preserve the Sum error type %s, found %s", show(c, mt->args[0]), show(c, res->args[0])));
   k->type = res;
@@ -1085,6 +1142,8 @@ static const Core *rule_filter(Call *k) {
     return NULL;
   if (!carrier_of(mt, &carrier, &a) || carrier == CARRIER_SUM)
     return nul(FAIL(c, "TYPE_MISMATCH", "filter needs a value of type Option A or List A, found a term of type %s", show(c, mt)));
+  if (carrier == CARRIER_LIST && guest(c) && !host_list_elem(c, a))
+    return nul(FAIL(c, "REFUSE_CELL", "filter on List is a cons-list operation, not a cell monad; a guest program uses FreeMon of domain/domain.lang (rule R1)"));
   p = check(c, k->args[0], val_arrow(c->m, a, flag_type(c)));
   k->type = mt;
   return op3(c, OP_FILTER, carrier, 2, p, x, NULL);
@@ -2394,20 +2453,21 @@ static const Core *rule_flag_if(Call *k) {
   return op3(c, OP_FLAG_IF, 0, 3, b, yes, no);
 }
 
-static int kmap_word(const Value *t, int flag_ok) {
-  return val_is(t, OP_NAT) || val_is(t, OP_U256) || val_is(t, OP_ADDR) || (flag_ok && val_is(t, OP_FLAG));
+static int kmap_word(const Machine *m, const Value *t, int flag_ok) {
+  return val_is(t, OP_NAT) || val_is(t, OP_U256) || val_is(t, OP_ADDR) || val_is(t, OP_BYTES32)
+      || is_time_type(m, t) || (flag_ok && val_is(t, OP_FLAG));
 }
 
-/* Map K V (slice K4a0): K is Nat, U256 or Addr. V is Nat, Flag, U256 or Addr. */
+/* Map K V (slice K4a0): K is Nat, U256, Addr, Bytes32 or Time. V also admits Flag. */
 static const Core *rule_kmap(Call *k) {
   const Core *t = rule_type2(k);
   const Value *v = here(k->c, t);
   if (v == NULL)
     return NULL;
-  if (!kmap_word(v->args[0], 0))
-    return nul(FAIL(k->c, "REFUSE_MAP", "the key type of a Map must be Nat, U256 or Addr, found %s", show(k->c, v->args[0])));
-  if (!kmap_word(v->args[1], 1))
-    return nul(FAIL(k->c, "REFUSE_MAP", "the value type of a Map must be Nat, Flag, U256 or Addr, found %s", show(k->c, v->args[1])));
+  if (!kmap_word(k->c->m, v->args[0], 0))
+    return nul(FAIL(k->c, "REFUSE_MAP", "the key type of a Map must be Nat, U256, Addr, Bytes32 or Time, found %s", show(k->c, v->args[0])));
+  if (!kmap_word(k->c->m, v->args[1], 1))
+    return nul(FAIL(k->c, "REFUSE_MAP", "the value type of a Map must be Nat, Flag, U256, Addr, Bytes32 or Time, found %s", show(k->c, v->args[1])));
   return t;
 }
 
@@ -2424,12 +2484,174 @@ static const Core *kmap_access(Call *k, int set) {
   if (!val_is(t, OP_KMAP))
     return nul(FAIL(c, "TYPE_MISMATCH", "%s needs a Map K V, found %s", k->b->name, show(c, t)));
   key = check(c, k->args[1], t->args[0]);
-  args[0] = op3(c, t->args[1]->op, 0, 0, NULL, NULL, NULL);
+  args[0] = op3(c, t->args[1]->op, t->args[1]->inst, 0, NULL, NULL, NULL);
   args[1] = map;
   args[2] = key;
   args[3] = set && key != NULL ? check(c, k->args[2], t->args[1]) : NULL;
   k->type = set ? t : t->args[1];
   return core_op(c, k->b->op, 0, 0, args, set ? 4u : 3u);
+}
+
+static const U256 U256_ZERO = {{0u, 0u, 0u, 0u}};
+
+static const Value *u256_law_path(Checker *c, Op base_op, const Core *lhs, const Core *rhs) {
+  const Core *base = op3(c, base_op, 0, 0, NULL, NULL, NULL);
+  return here(c, core_ends(c, CORE_PATHP, "_", base, base, lhs, rhs));
+}
+
+/* Audited U256 primitive path laws (S4 U6, Q-S4-5b, R-2). */
+static const Core *rule_u256_law(Call *k) {
+  Checker *c = k->c;
+  U256Law law = (U256Law)k->b->part;
+  const Value *u256 = tyop(c, OP_U256, 0, NULL, NULL, NULL);
+  const Core *args[7];
+  const Core *lhs = NULL;
+  const Core *rhs = NULL;
+  Op base_op = OP_U256;
+  uint32_t n = k->b->arity;
+  if (u256 == NULL)
+    return NULL;
+  switch (law) {
+  case U256_ADD_COMM: {
+    const Value *va;
+    const Value *vb;
+    args[0] = check(c, k->args[0], u256);
+    args[1] = args[0] == NULL ? NULL : check(c, k->args[1], u256);
+    va = here(c, args[0]);
+    vb = va == NULL ? NULL : here(c, args[1]);
+    args[2] = vb == NULL ? NULL : check(c, k->args[2], tyop(c, OP_U256_ADD_FITS, 2, va, vb, NULL));
+    args[3] = args[2] == NULL ? NULL : check(c, k->args[3], tyop(c, OP_U256_ADD_FITS, 2, vb, va, NULL));
+    lhs = op3(c, OP_U256_ADD, 0, 3, args[0], args[1], args[2]);
+    rhs = op3(c, OP_U256_ADD, 0, 3, args[1], args[0], args[3]);
+    break;
+  }
+  case U256_ADD_ASSOC: {
+    const Value *va;
+    const Value *vb;
+    const Value *vc;
+    const Core *ab;
+    const Core *bc;
+    const Value *vab;
+    const Value *vbc;
+    args[0] = check(c, k->args[0], u256);
+    args[1] = args[0] == NULL ? NULL : check(c, k->args[1], u256);
+    args[2] = args[1] == NULL ? NULL : check(c, k->args[2], u256);
+    va = here(c, args[0]);
+    vb = va == NULL ? NULL : here(c, args[1]);
+    vc = vb == NULL ? NULL : here(c, args[2]);
+    args[3] = vc == NULL ? NULL : check(c, k->args[3], tyop(c, OP_U256_ADD_FITS, 2, va, vb, NULL));
+    ab = op3(c, OP_U256_ADD, 0, 3, args[0], args[1], args[3]);
+    vab = here(c, ab);
+    args[4] = vab == NULL ? NULL : check(c, k->args[4], tyop(c, OP_U256_ADD_FITS, 2, vab, vc, NULL));
+    args[5] = args[4] == NULL ? NULL : check(c, k->args[5], tyop(c, OP_U256_ADD_FITS, 2, vb, vc, NULL));
+    bc = op3(c, OP_U256_ADD, 0, 3, args[1], args[2], args[5]);
+    vbc = here(c, bc);
+    args[6] = vbc == NULL ? NULL : check(c, k->args[6], tyop(c, OP_U256_ADD_FITS, 2, va, vbc, NULL));
+    lhs = op3(c, OP_U256_ADD, 0, 3, ab, args[2], args[4]);
+    rhs = op3(c, OP_U256_ADD, 0, 3, args[0], bc, args[6]);
+    break;
+  }
+  case U256_ADD_ZERO: {
+    const Core *zero = core_word(c, WORD_U256, &U256_ZERO);
+    const Value *va;
+    const Value *vz;
+    args[0] = zero == NULL ? NULL : check(c, k->args[0], u256);
+    va = here(c, args[0]);
+    vz = va == NULL ? NULL : here(c, zero);
+    args[1] = vz == NULL ? NULL : check(c, k->args[1], tyop(c, OP_U256_ADD_FITS, 2, va, vz, NULL));
+    lhs = op3(c, OP_U256_ADD, 0, 3, args[0], zero, args[1]);
+    rhs = args[0];
+    break;
+  }
+  case U256_ADD_SUB_CANCEL: {
+    const Core *le;
+    const Core *yes;
+    const Value *prem;
+    const Core *diff;
+    const Value *va;
+    const Value *vdiff;
+    args[0] = check(c, k->args[0], u256);
+    args[1] = args[0] == NULL ? NULL : check(c, k->args[1], u256);
+    le = op3(c, OP_U256_LE, 0, 2, args[0], args[1], NULL);
+    yes = op3(c, OP_FLAG_YES, 0, 0, NULL, NULL, NULL);
+    prem = u256_law_path(c, OP_FLAG, le, yes);
+    args[2] = prem == NULL ? NULL : check(c, k->args[2], prem);
+    diff = args[2] == NULL ? NULL : op3(c, OP_U256_SUB, 0, 2, args[1], args[0], NULL);
+    va = diff == NULL ? NULL : here(c, args[0]);
+    vdiff = va == NULL ? NULL : here(c, diff);
+    args[3] = vdiff == NULL ? NULL : check(c, k->args[3], tyop(c, OP_U256_ADD_FITS, 2, va, vdiff, NULL));
+    lhs = op3(c, OP_U256_ADD, 0, 3, args[0], diff, args[3]);
+    rhs = args[1];
+    break;
+  }
+  case U256_MIN_SUB: {
+    const Core *ab;
+    args[0] = check(c, k->args[0], u256);
+    args[1] = args[0] == NULL ? NULL : check(c, k->args[1], u256);
+    lhs = op3(c, OP_U256_MIN, 0, 2, args[0], args[1], NULL);
+    ab = op3(c, OP_U256_SUB, 0, 2, args[0], args[1], NULL);
+    rhs = op3(c, OP_U256_SUB, 0, 2, args[0], ab, NULL);
+    break;
+  }
+  case U256_MIN_COMM:
+    args[0] = check(c, k->args[0], u256);
+    args[1] = args[0] == NULL ? NULL : check(c, k->args[1], u256);
+    lhs = op3(c, OP_U256_MIN, 0, 2, args[0], args[1], NULL);
+    rhs = op3(c, OP_U256_MIN, 0, 2, args[1], args[0], NULL);
+    break;
+  case U256_MIN_LEFT: {
+    const Core *mn;
+    args[0] = check(c, k->args[0], u256);
+    args[1] = args[0] == NULL ? NULL : check(c, k->args[1], u256);
+    mn = op3(c, OP_U256_MIN, 0, 2, args[0], args[1], NULL);
+    lhs = op3(c, OP_U256_LE, 0, 2, mn, args[0], NULL);
+    rhs = op3(c, OP_FLAG_YES, 0, 0, NULL, NULL, NULL);
+    base_op = OP_FLAG;
+    break;
+  }
+  case U256_MUL_DIV_MONO: {
+    const Value *nz = tyop(c, OP_NONZERO, 1, u256, NULL, NULL);
+    const Core *le;
+    const Core *yes;
+    const Value *prem;
+    const Value *vn;
+    const Value *vk1;
+    const Value *vk2;
+    const Core *p1;
+    const Core *p2;
+    const Core *q1;
+    const Core *q2;
+    args[0] = nz == NULL ? NULL : check(c, k->args[0], u256);
+    args[1] = args[0] == NULL ? NULL : check(c, k->args[1], u256);
+    args[2] = args[1] == NULL ? NULL : check(c, k->args[2], u256);
+    args[3] = args[2] == NULL ? NULL : check(c, k->args[3], nz);
+    le = op3(c, OP_U256_LE, 0, 2, args[1], args[2], NULL);
+    yes = op3(c, OP_FLAG_YES, 0, 0, NULL, NULL, NULL);
+    prem = u256_law_path(c, OP_FLAG, le, yes);
+    args[4] = prem == NULL ? NULL : check(c, k->args[4], prem);
+    vn = args[4] == NULL ? NULL : here(c, args[0]);
+    vk1 = vn == NULL ? NULL : here(c, args[1]);
+    vk2 = vk1 == NULL ? NULL : here(c, args[2]);
+    args[5] = vk2 == NULL ? NULL : check(c, k->args[5], tyop(c, OP_U256_MUL_FITS, 2, vn, vk1, NULL));
+    args[6] = args[5] == NULL ? NULL : check(c, k->args[6], tyop(c, OP_U256_MUL_FITS, 2, vn, vk2, NULL));
+    p1 = op3(c, OP_U256_MUL, 0, 3, args[0], args[1], args[5]);
+    p2 = op3(c, OP_U256_MUL, 0, 3, args[0], args[2], args[6]);
+    q1 = op3(c, OP_U256_DIV, 0, 2, p1, args[3], NULL);
+    q2 = op3(c, OP_U256_DIV, 0, 2, p2, args[3], NULL);
+    lhs = op3(c, OP_U256_LE, 0, 2, q1, q2, NULL);
+    rhs = yes;
+    base_op = OP_FLAG;
+    break;
+  }
+  case U256_LAW_COUNT:
+    return NULL;
+  }
+  if (lhs == NULL || rhs == NULL)
+    return NULL;
+  k->type = u256_law_path(c, base_op, lhs, rhs);
+  if (k->type == NULL)
+    return NULL;
+  return core_op(c, OP_U256_LAW, (uint32_t)law, 0, args, n);
 }
 
 static const Core *rule(Call *k) {
@@ -2512,6 +2734,8 @@ static const Core *rule(Call *k) {
     return rule_prim(k, OP_U256);
   case RULE_ADDR2:
     return rule_prim(k, OP_ADDR);
+  case RULE_BYTES32_2:
+    return rule_prim(k, OP_BYTES32);
   case RULE_LEN:
     return rule_len(k);
   case RULE_FIN_OP:
@@ -2542,6 +2766,8 @@ static const Core *rule(Call *k) {
     return kmap_access(k, 0);
   case RULE_KMAP_SET:
     return kmap_access(k, 1);
+  case RULE_U256_LAW:
+    return rule_u256_law(k);
   }
   return NULL;
 }
@@ -2627,8 +2853,11 @@ static const Core *proj_app(Call *k, uint32_t ctor, uint32_t field) {
   uint32_t i;
   if (x == NULL)
     return NULL;
-  if (!val_is(xt, OP_FAMILY) || xt->inst != ci->family)
+  if (!val_is(xt, OP_FAMILY) || xt->inst != ci->family) {
+    if (guest(c) && time_word(ci->fields[field].name))
+      return nul(FAIL(c, "REFUSE_TIME", TIME_HINT, ci->fields[field].name));
     return nul(FAIL(c, "TYPE_MISMATCH", "%s needs a value of the family %s, found a term of type %s", ci->fields[field].name, c->m->families[ci->family].name, show(c, xt)));
+  }
   /* The field type at the parameters and the projections of the earlier
      fields of X (S4 item 13), as the second part of a Sigma. */
   env = env_of(c, xt->args, c->m->families[ci->family].param_count);
@@ -2743,25 +2972,19 @@ static int kit_refused(Checker *c, const char *what) {
   return FAIL(c, "REFUSE_KIT", "%s is a kit item outside the base span (PLAN section 4); only the kit mode langc --kit admits it", what);
 }
 
-/* An INTERNAL core name, or a family, constructor or field of the contract
-   prelude (ORIGIN_KIT). */
+/* An INTERNAL core name (Q-S4-2 admits words, Env, Out, state, event, Map). */
 static int kit_head(const Checker *c, const Head *h) {
-  const Machine *m = c->m;
-  uint32_t fam = NO_FAMILY;
-  switch (h->kind) {
-  case HEAD_TERM:
+  (void)c;
+  return h->kind == HEAD_BUILTIN && h->builtin->vis == VIS_INTERNAL;
+}
+
+static int is_env_now_head(const Checker *c, const Head *h) {
+  uint32_t env_fam;
+  if (h->kind != HEAD_PROJ)
     return 0;
-  case HEAD_BUILTIN:
-    return h->builtin->vis == VIS_INTERNAL;
-  case HEAD_FAMILY:
-    fam = h->index;
-    break;
-  case HEAD_CTOR:
-  case HEAD_PROJ:
-    fam = m->ctors[h->index].family;
-    break;
-  }
-  return fam != NO_FAMILY && m->families[fam].origin == ORIGIN_KIT;
+  env_fam = find_family(c->m, "Env");
+  return env_fam != NO_FAMILY && c->m->ctors[h->index].family == env_fam
+      && strcmp(c->m->ctors[h->index].fields[h->field].name, "now") == 0;
 }
 
 /* Name resolution order: locals (the innermost first), definitions,
@@ -2775,14 +2998,9 @@ static int resolve_head(Checker *c, const Term *head, Head *h) {
     return unknown_name(c, head->name);
   if (guest(c) && h->kind == HEAD_BUILTIN && h->builtin->vis == VIS_CELL)
     return FAIL(c, "REFUSE_CELL", "%s is a cons-list name, not a cell monad; a guest program uses FreeMon of domain/domain.lang (rule R1)", head->name);
-  if (guest(c) && time_word(head->name))
+  if (guest(c) && time_word(head->name) && !is_env_now_head(c, h))
     return FAIL(c, "REFUSE_TIME", TIME_HINT, head->name);
   return guest(c) && kit_head(c, h) ? kit_refused(c, head->name) : 1;
-}
-
-/* A Nat or a word literal is a kit item (orbit-lang S3). */
-static int literal_ok(Checker *c, const char *what) {
-  return guest(c) ? kit_refused(c, what) : 1;
 }
 
 static uint32_t known_arity(const Checker *c, const Head *h) {
@@ -2899,12 +3117,11 @@ static const Core *apply_term(Checker *c, const Term *head, const Term *const *a
   return apply_rest(c, k, ty, args, argc, hint, type);
 }
 
-/* REFUSE_PARTIAL site 2 (S3): a checked kit word
-   gives an Option, and the term is where its payload type is wanted. A
-   guest program cannot name a kit word (REFUSE_KIT comes first). 1 when
-   the term is not this case. */
+/* REFUSE_PARTIAL site 2 (S3): a checked word op (nonZero or *Fits)
+   gives an Option, and the term is where its payload type is wanted.
+   1 when the term is not this case. */
 static int partial_result_ok(Checker *c, const Head *h, const Value *found, const Value *want) {
-  if (h->kind != HEAD_BUILTIN || h->builtin->vis != VIS_INTERNAL || (h->builtin->result != OP_OPTION && h->builtin->rule != RULE_FITS_OF))
+  if (h->kind != HEAD_BUILTIN || (h->builtin->rule != RULE_NONZERO_OF && h->builtin->rule != RULE_FITS_OF))
     return 1;
   if (found == NULL || want == NULL || !val_is(found, OP_OPTION) || val_is(want, OP_OPTION))
     return 1;
@@ -2941,8 +3158,11 @@ static const Core *apply_known(Checker *c, const Term *whole, const Head *h, con
   }
   if (argc < arity && hint != NULL && hint->kind == VAL_PI)
     return eta(c, whole, hint, type);
-  if (argc < arity)
+  if (argc < arity) {
+    if (guest(c) && is_env_now_head(c, h))
+      return nul(FAIL(c, "REFUSE_TIME", TIME_HINT, known_name(c, h)));
     return nul(FAIL(c, "TYPE_ARITY", "%s needs %u arguments, found %u", known_name(c, h), arity, argc));
+  }
   memset(&k, 0, sizeof k);
   k.c = c;
   k.b = h->builtin;
@@ -3148,8 +3368,6 @@ static const Core *elab_inner(Checker *c, const Term *t, const Value *hint, cons
   case TERM_APP:
     return elab_spine(c, t, hint, type);
   case TERM_NAT:
-    if (!literal_ok(c, "a Nat literal"))
-      return NULL;
     if (val_is(hint, OP_FIN) && hint->args[0]->kind == VAL_NAT) {
       if (t->nat >= hint->args[0]->nat)
         return nul(FAIL(c, "FIN_RANGE", "the literal %llu is not below %llu, so it is not a value of Fin %llu", (unsigned long long)t->nat, (unsigned long long)hint->args[0]->nat, (unsigned long long)hint->args[0]->nat));
@@ -3167,8 +3385,6 @@ static const Core *elab_inner(Checker *c, const Term *t, const Value *hint, cons
     *type = nat_type(c);
     return finish(c, core_leaf(c, CORE_NAT, t->nat), hint, type);
   case TERM_WORD:
-    if (!literal_ok(c, "a word literal"))
-      return NULL;
     /* REFUSE_PARTIAL site 3 (Q-S2-5): a U256 literal other than 0u
        checks as a NonZero U256. */
     if (t->nat == WORD_U256 && val_is(hint, OP_NONZERO) && val_is(hint->args[0], OP_U256)) {
@@ -3177,7 +3393,7 @@ static const Core *elab_inner(Checker *c, const Term *t, const Value *hint, cons
       *type = hint;
       return core_word(c, t->nat, t->word);
     }
-    *type = tyop(c, t->nat == WORD_ADDR ? OP_ADDR : OP_U256, 0, NULL, NULL, NULL);
+    *type = tyop(c, t->nat == WORD_ADDR ? OP_ADDR : t->nat == WORD_BYTES32 ? OP_BYTES32 : OP_U256, 0, NULL, NULL, NULL);
     return finish(c, core_word(c, t->nat, t->word), hint, type);
   case TERM_LAM:
     return hint != NULL ? check_lam(c, t, hint, type) : infer_lam(c, t, type);
@@ -3689,8 +3905,8 @@ static int check_event(Checker *c, uint32_t fam, const Decl *d) {
     const Value *v = t == NULL ? NULL : here(c, t);
     if (v == NULL)
       return 0;
-    if (!val_is(v, OP_NAT) && !val_is(v, OP_FLAG) && !val_is(v, OP_U256) && !val_is(v, OP_ADDR))
-      return FAIL(c, "REFUSE_EVENT", "the event field %s must have an ABI word type: Nat, Flag, U256 or Addr, found %s", ctor->fields[j].name, show(c, v));
+    if (!val_is(v, OP_NAT) && !val_is(v, OP_FLAG) && !val_is(v, OP_U256) && !val_is(v, OP_ADDR) && !val_is(v, OP_BYTES32) && !is_time_type(c->m, v))
+      return FAIL(c, "REFUSE_EVENT", "the event field %s must have an ABI word type: Nat, Flag, U256, Addr, Bytes32 or Time, found %s", ctor->fields[j].name, show(c, v));
     for (size_t k = 0; k < j; k++)
       if (strcmp(ctor->fields[j].name, ctor->fields[k].name) == 0)
         return FAIL(c, "REFUSE_EVENT", "%s is already a field of the event %s", ctor->fields[j].name, d->name);
@@ -3722,11 +3938,18 @@ static int check_event(Checker *c, uint32_t fam, const Decl *d) {
    that the program declares after it. */
 static int check_events(Checker *c, uint32_t fam) {
   const char *def = c->m->def;
+  size_t saved_decl = c->decl_index;
   size_t i;
   for (i = 0; i < c->decls->count; i++) {
-    if (c->decls->items[i].is_event && !check_event(c, fam, &c->decls->items[i]))
+    if (!c->decls->items[i].is_event)
+      continue;
+    c->decl_index = i;
+    if (!check_event(c, fam, &c->decls->items[i])) {
+      c->decl_index = saved_decl;
       return 0;
+    }
   }
+  c->decl_index = saved_decl;
   c->m->def = def;
   return 1;
 }
@@ -3895,16 +4118,128 @@ static int check_family(Checker *c, const Decl *d) {
     return FAIL(c, "REFUSE_CELL", "%s is sealed but is not a cell monad: a sealed family has a type parameter and no and block (rule O7)", d->name);
   for (s = 0; s < count; s++)
     m->families[first + s].sealed = d[s].is_sealed;
+  if (d->origin == ORIGIN_DOMAIN && count == 1u && strcmp(d->name, "Time") == 0
+      && m->families[first].param_count == 0u && m->families[first].ctor_count == 2u) {
+    m->has_time = 1;
+    m->time_family = first;
+    m->time_zero = m->families[first].first_ctor;
+    m->time_succ = m->families[first].first_ctor + 1u;
+  }
   return d->origin != ORIGIN_PROGRAM && count == 1u && strcmp(d->name, "Out") == 0 ? check_events(c, first) : 1;
 }
 
-/* Rule D-9 (slice K3c, Q-S2-5). The argument A of the history field K of the
-   state constructor CTOR is `F t` or `ADD (F t) e w`, with F the projection
-   of the field, ADD natAdd or u256Add, and w the fits evidence. The type of
-   the field selects one of the two, so this function does not compare them. */
-static int history_arg_ok(uint32_t ctor, uint32_t k, const Core *a) {
-  const Core *x = a->kind == CORE_OP && (a->op == OP_U256_ADD || a->op == OP_NAT_ADD) && a->argc == 3u ? a->args[0] : a;
-  return x->kind == CORE_OP && x->op == OP_PROJ && x->inst == ctor && x->field == k;
+/* The storage shape of a history field (S4 U9, Q-S4-U9-1, Q-S4-U9-2). */
+typedef enum {
+  HIST_SCALAR,
+  HIST_MAP,
+  HIST_LIST
+} HistoryKind;
+
+static HistoryKind history_kind(const Core *type) {
+  if (type != NULL && type->kind == CORE_OP) {
+    if (type->op == OP_KMAP)
+      return HIST_MAP;
+    if (type->op == OP_LIST)
+      return HIST_LIST;
+  }
+  return HIST_SCALAR;
+}
+
+/* Structural equality on key and state subterms for history Map and parallel
+   history List checks (S4 U9, rule D-9). Returns 1 only on equal variables,
+   globals, literals, or projections of equal arguments; 0 otherwise. */
+static int core_same(const Core *a, const Core *b) {
+  if (a == NULL || b == NULL || a->kind != b->kind)
+    return 0;
+  switch (a->kind) {
+  case CORE_VAR:
+  case CORE_GLOBAL:
+    return a->index == b->index;
+  case CORE_NAT:
+    return a->nat == b->nat;
+  case CORE_WORD:
+    return a->nat == b->nat && a->word != NULL && b->word != NULL && u256_cmp(a->word, b->word) == 0;
+  case CORE_OP:
+    if (a->op == OP_PROJ && b->op == OP_PROJ && a->argc == 1u && b->argc == 1u)
+      return a->inst == b->inst && a->field == b->field && core_same(a->args[0], b->args[0]);
+    if ((a->op == OP_FIRST || a->op == OP_SECOND) && a->op == b->op && a->argc == 1u && b->argc == 1u)
+      return core_same(a->args[0], b->args[0]);
+    return 0;
+  case CORE_UNIV:
+  case CORE_LAM:
+  case CORE_PI:
+  case CORE_SIGMA:
+  case CORE_APP:
+  case CORE_PLAM:
+  case CORE_PAPP:
+  case CORE_PATHP:
+  case CORE_IZERO:
+  case CORE_IONE:
+  case CORE_INEG:
+  case CORE_IMEET:
+  case CORE_IJOIN:
+    return 0;
+  }
+  return 0;
+}
+
+static int history_is_proj(uint32_t ctor, uint32_t k, const Core *x) {
+  return x != NULL && x->kind == CORE_OP && x->op == OP_PROJ && x->inst == ctor && x->field == k && x->argc == 1u;
+}
+
+/* 1 if X is the `now` projection of a local variable of the Env constructor
+   `makeEnv` (S4 U9, Q-S4-U9-2). Returns 0 when the program has no Env family
+   or when the projection argument is not a local variable. */
+static int is_env_now(const Machine *m, const Core *x) {
+  uint32_t env_fam = find_family(m, "Env");
+  const CtorInfo *ec;
+  uint32_t f;
+  if (env_fam == NO_FAMILY || m->families[env_fam].ctor_count == 0u)
+    return 0;
+  ec = &m->ctors[m->families[env_fam].first_ctor];
+  for (f = 0; f < ec->field_count; f++) {
+    if (strcmp(ec->fields[f].name, "now") == 0)
+      return history_is_proj(m->families[env_fam].first_ctor, f, x)
+          && x->args[0] != NULL && x->args[0]->kind == CORE_VAR;
+  }
+  return 0;
+}
+
+/* Rule D-9 (slice K3c, Q-S2-5, S4 U9 Q-S4-U9-1, Q-S4-U9-2).
+   Scalar: `F t` or `ADD (F t) e w`, with ADD natAdd or u256Add and w fits.
+   Map: `F t` or `mapSet (F t) k (ADD (mapGet (F t) k') e w)` with k = k'.
+   List: `F t` or `cons x (F t)`. */
+static int history_arg_ok(HistoryKind kind, uint32_t ctor, uint32_t k, const Core *a) {
+  if (a == NULL)
+    return 0;
+  switch (kind) {
+  case HIST_SCALAR: {
+    const Core *x = a->kind == CORE_OP && (a->op == OP_U256_ADD || a->op == OP_NAT_ADD) && a->argc == 3u ? a->args[0] : a;
+    return history_is_proj(ctor, k, x);
+  }
+  case HIST_MAP: {
+    const Core *v;
+    const Core *g;
+    if (history_is_proj(ctor, k, a))
+      return 1;
+    if (a->kind != CORE_OP || a->op != OP_KMAP_SET || a->argc != 4u)
+      return 0;
+    if (!history_is_proj(ctor, k, a->args[1]))
+      return 0;
+    v = a->args[3];
+    if (v == NULL || v->kind != CORE_OP || (v->op != OP_U256_ADD && v->op != OP_NAT_ADD) || v->argc != 3u)
+      return 0;
+    g = v->args[0];
+    if (g == NULL || g->kind != CORE_OP || g->op != OP_KMAP_GET || g->argc != 3u)
+      return 0;
+    return core_same(a->args[1], g->args[1]) && core_same(a->args[2], g->args[2]);
+  }
+  case HIST_LIST:
+    if (history_is_proj(ctor, k, a))
+      return 1;
+    return a->kind == CORE_OP && a->op == OP_CONS && a->argc == 2u && history_is_proj(ctor, k, a->args[1]);
+  }
+  return 0;
 }
 
 static int is_family(const Value *t, uint32_t family);
@@ -3913,6 +4248,67 @@ static int is_family(const Value *t, uint32_t family);
    a definition with the type State after normalization. */
 static int history_root(const Machine *m, uint32_t j) {
   return strcmp(m->defs[j].name, "init") == 0 || is_family(m->defs[j].type, m->state_family);
+}
+
+static int has_history_list(const Machine *m) {
+  const CtorInfo *ci;
+  uint32_t i;
+  if (!m->has_state)
+    return 0;
+  ci = &m->ctors[m->families[m->state_family].first_ctor];
+  for (i = 0; i < ci->field_count; i++) {
+    if (ci->fields[i].history && history_kind(ci->fields[i].type) == HIST_LIST)
+      return 1;
+  }
+  return 0;
+}
+
+static uint32_t env_ctor_index(const Machine *m) {
+  uint32_t env_fam = find_family(m, "Env");
+  if (env_fam == NO_FAMILY || m->families[env_fam].ctor_count == 0u)
+    return UINT32_MAX;
+  return m->families[env_fam].first_ctor;
+}
+
+/* 1 if T constructs Env.makeEnv or refers to a def tainted by env_forge
+   (D-9 history List Env provenance check). */
+static int uses_env_forge(const Machine *m, uint32_t env_ctor, const Core *t) {
+  uint32_t i;
+  if (t == NULL || env_ctor == UINT32_MAX)
+    return 0;
+  switch (t->kind) {
+  case CORE_VAR:
+  case CORE_NAT:
+  case CORE_WORD:
+  case CORE_UNIV:
+  case CORE_IZERO:
+  case CORE_IONE:
+    return 0;
+  case CORE_GLOBAL:
+    return m->defs[t->index].env_forge;
+  case CORE_LAM:
+  case CORE_PI:
+  case CORE_SIGMA:
+  case CORE_APP:
+  case CORE_PLAM:
+  case CORE_INEG:
+  case CORE_IMEET:
+  case CORE_IJOIN:
+    return uses_env_forge(m, env_ctor, t->a) || uses_env_forge(m, env_ctor, t->b);
+  case CORE_PATHP:
+  case CORE_PAPP:
+    return uses_env_forge(m, env_ctor, t->a) || uses_env_forge(m, env_ctor, t->b)
+        || uses_env_forge(m, env_ctor, t->args[0]) || uses_env_forge(m, env_ctor, t->args[1]);
+  case CORE_OP:
+    break;
+  }
+  if (t->op == OP_CTOR && t->inst == env_ctor)
+    return 1;
+  for (i = 0; i < t->argc; i++) {
+    if (uses_env_forge(m, env_ctor, t->args[i]))
+      return 1;
+  }
+  return 0;
 }
 
 static int has_history(const Machine *m) {
@@ -3939,6 +4335,7 @@ static int mentions_state(Machine *m, uint32_t level, const Value *v) {
     return 1;
   switch (v->kind) {
   case VAL_NAT:
+  case VAL_TIME:
   case VAL_WORD:
   case VAL_UNIV:
     return 0;
@@ -3992,6 +4389,8 @@ static int history_ok(Checker *c, const Core *t, int typed) {
   case CORE_GLOBAL:
     if (typed && history_root(m, t->index))
       return FAIL(c, "REFUSE_HISTORY_WRITE", "a definition with State in its type cannot refer to %s, because the history rule does not check %s (rule D-9)", m->defs[t->index].name, m->defs[t->index].name);
+    if (typed && has_history_list(m) && m->defs[t->index].env_forge)
+      return FAIL(c, "REFUSE_HISTORY_WRITE", "a definition with State in its type cannot refer to %s, which constructs a forged Env (rule D-9)", m->defs[t->index].name);
     return 1;
   case CORE_LAM:
   case CORE_PI:
@@ -4008,14 +4407,50 @@ static int history_ok(Checker *c, const Core *t, int typed) {
   case CORE_OP:
     break;
   }
+  if (typed && has_history_list(m) && t->op == OP_CTOR && t->inst == env_ctor_index(m))
+    return FAIL(c, "REFUSE_HISTORY_WRITE", "a definition with State in its type cannot construct a forged Env when State has a history List (rule D-9)");
   if (t->op == OP_CTOR && m->ctors[t->inst].family == m->state_family) {
     const CtorInfo *ci = &m->ctors[t->inst];
+    uint32_t list_count = 0u;
+    uint32_t list_appends = 0u;
+    const Core *first_list_state = NULL;
+    const Core *first_list_head = NULL;
     if (t->argc < ci->field_count)
       return FAIL(c, "REFUSE_HISTORY_WRITE", "%s must have all of its arguments (rule D-9)", ci->name);
     for (i = 0; i < ci->field_count; i++) {
-      if (ci->fields[i].history && !history_arg_ok(t->inst, i, t->args[t->argc - ci->field_count + i]))
-        return FAIL(c, "REFUSE_HISTORY_WRITE", "the history field %s must be (%s t) or ADD (%s t) e w, with ADD u256Add or natAdd and w the fits evidence (rule D-9)", ci->fields[i].name, ci->fields[i].name, ci->fields[i].name);
+      if (ci->fields[i].history) {
+        const Core *arg = t->args[t->argc - ci->field_count + i];
+        HistoryKind kind = history_kind(ci->fields[i].type);
+        if (!history_arg_ok(kind, t->inst, i, arg)) {
+          switch (kind) {
+          case HIST_SCALAR:
+            return FAIL(c, "REFUSE_HISTORY_WRITE", "the history field %s must be (%s t) or ADD (%s t) e w, with ADD u256Add or natAdd and w the fits evidence (rule D-9)", ci->fields[i].name, ci->fields[i].name, ci->fields[i].name);
+          case HIST_MAP:
+            return FAIL(c, "REFUSE_HISTORY_WRITE", "the history map field %s must be (%s t) or mapSet (%s t) k (ADD (mapGet (%s t) k) e w), with ADD u256Add or natAdd and w the fits evidence (rule D-9)", ci->fields[i].name, ci->fields[i].name, ci->fields[i].name, ci->fields[i].name);
+          case HIST_LIST:
+            return FAIL(c, "REFUSE_HISTORY_WRITE", "the history list field %s must be (%s t) or cons x (%s t) (rule D-9)", ci->fields[i].name, ci->fields[i].name, ci->fields[i].name);
+          }
+        }
+        if (kind == HIST_LIST) {
+          const Core *proj = arg->kind == CORE_OP && arg->op == OP_CONS ? arg->args[1] : arg;
+          const Core *st = proj->args[0];
+          if (list_count == 0u)
+            first_list_state = st;
+          else if (!core_same(first_list_state, st))
+            return FAIL(c, "REFUSE_HISTORY_WRITE", "parallel history Lists must project from the same State (rule D-9)");
+          if (arg->kind == CORE_OP && arg->op == OP_CONS) {
+            if (list_count == 0u)
+              first_list_head = arg->args[0];
+            list_appends++;
+          }
+          list_count++;
+        }
+      }
     }
+    if (list_appends != 0u && list_appends != list_count)
+      return FAIL(c, "REFUSE_HISTORY_WRITE", "parallel history Lists append together (rule D-9)");
+    if (first_list_head != NULL && !is_env_now(m, first_list_head))
+      return FAIL(c, "REFUSE_HISTORY_WRITE", "the first history List head must be now e (future-only policy append, rule D-9)");
   }
   for (i = 0; i < t->argc; i++) {
     if (!history_ok(c, t->args[i], typed))
@@ -4254,12 +4689,13 @@ static int check_def_body(Checker *c, const Decl *d, const Value *tv, const Core
   Machine *m = c->m;
   DefInfo *info = &m->defs[m->def_count];
   uint32_t trunc = find_family(m, "Trunc1");
+  uint32_t env_ctor = env_ctor_index(m);
   int program = d->origin == ORIGIN_PROGRAM;
   const Core *tc;
   int law;
+  int forged;
+  int typed = 0;
   if (body == NULL || !check_sig(c, d, tv))
-    return 0;
-  if (has_history(m) && strcmp(d->name, "init") != 0 && !is_family(tv, m->state_family) && !history_ok(c, body, mentions_state(m, c->level, tv)))
     return 0;
   /* Rule O7 (S5): the domain marks its law defs; a program def is law-only
      when its type or its body uses a law-only name. Kit mode sets the flag
@@ -4267,6 +4703,15 @@ static int check_def_body(Checker *c, const Decl *d, const Value *tv, const Core
   tc = program ? quote_value(m, c->level, tv) : NULL;
   if (program && tc == NULL)
     return FAIL(c, "OOM", "out of memory");
+  forged = program && env_ctor != UINT32_MAX
+      && (uses_env_forge(m, env_ctor, syntax_type) || uses_env_forge(m, env_ctor, tc) || uses_env_forge(m, env_ctor, body));
+  if (has_history(m) && strcmp(d->name, "init") != 0 && !is_family(tv, m->state_family)) {
+    typed = mentions_state(m, c->level, tv);
+    if (!history_ok(c, body, typed))
+      return 0;
+    if (typed && has_history_list(m) && forged)
+      return FAIL(c, "REFUSE_HISTORY_WRITE", "a definition with State in its type cannot construct or use a forged Env when State has a history List (rule D-9)");
+  }
   law = program ? law_uses(m, trunc, syntax_type) || law_uses(m, trunc, tc) || law_uses(m, trunc, body) : d->is_law;
   if (law && guest(c) && !law_type(m, c->level, trunc, tv))
     return FAIL(c, "REFUSE_LAW", "%s uses a law-only name (decrypt, observe, an elim, fold or projection of a sealed family) but its type is not a law (a Path or Trunc1 codomain); rule O7", d->name);
@@ -4275,7 +4720,14 @@ static int check_def_body(Checker *c, const Decl *d, const Value *tv, const Core
   info->body = body;
   info->type = tv;
   info->value = NULL;
+  info->lower_value = NULL;
   info->law_only = law;
+  info->env_forge = forged;
+  {
+    TimeOp top;
+    if (d->origin == ORIGIN_DOMAIN && m->has_time && time_op_by_name(d->name, &top))
+      m->time_defs[top] = m->def_count;
+  }
   m->def_count++;
   return 1;
 }
@@ -4288,25 +4740,38 @@ static int check_def(Checker *c, const Decl *d) {
   return check_def_body(c, d, tv, t, body);
 }
 
-/* First order (slice K3a): Nat, Flag, U256, Addr, and Option, Prod and List
-   of first-order types, after normalization. */
-static int first_order(const Value *t) {
+/* First order (slice K3a, S4 U5): Nat, Flag, U256, Addr, Bytes32, Time, and
+   Option, Prod and List of first-order types, after normalization. */
+static int first_order(const Machine *m, const Value *t) {
   uint32_t i;
   if (t == NULL || t->kind != VAL_OP)
     return 0;
-  if (t->op == OP_NAT || t->op == OP_FLAG || t->op == OP_U256 || t->op == OP_ADDR)
+  if (t->op == OP_NAT || t->op == OP_FLAG || t->op == OP_U256 || t->op == OP_ADDR || t->op == OP_BYTES32 || is_time_type(m, t))
     return 1;
   if (t->op != OP_OPTION && t->op != OP_PROD && t->op != OP_LIST)
     return 0;
   for (i = 0; i < t->argc; i++) {
-    if (!first_order(t->args[i]))
+    if (!first_order(m, t->args[i]))
       return 0;
   }
   return 1;
 }
 
-/* The state form (slice K3a): one `state State` with no parameters, one
-   constructor and first-order fields. A history field is a Nat or a U256. */
+/* History field types (slice K3a, S4 U9 Q-S4-U9-1, Q-S4-U9-2): Nat, U256,
+   Map K V with V Nat or U256, or List E with E a word type. */
+static int history_type_ok(const Machine *m, const Value *t) {
+  if (val_is(t, OP_NAT) || val_is(t, OP_U256))
+    return 1;
+  if (val_is(t, OP_KMAP) && t->argc == 2u)
+    return val_is(t->args[1], OP_NAT) || val_is(t->args[1], OP_U256);
+  if (val_is(t, OP_LIST) && t->argc == 1u)
+    return is_word_type(m, t->args[0]);
+  return 0;
+}
+
+/* The state form (slice K3a, S4 U9): one `state State` with no parameters,
+   one constructor and first-order or Map fields. A history field is Nat,
+   U256, Map K V (V Nat or U256) or List E (E a word type). */
 static int check_state(Checker *c, const Decl *d) {
   Machine *m = c->m;
   CtorInfo *ci;
@@ -4329,10 +4794,10 @@ static int check_state(Checker *c, const Decl *d) {
     const Value *t = eval_core(m, env, ci->fields[j].type);
     if (t == NULL)
       return 0;
-    if (!first_order(t) && !val_is(t, OP_KMAP))
-      return FAIL(c, "REFUSE_STATE", "the state field %s must have a first-order type: Nat, Flag, U256, Addr, Option, Prod or List of them, or a Map K V", ci->fields[j].name);
-    if (ci->fields[j].history && t->op != OP_NAT && t->op != OP_U256)
-      return FAIL(c, "REFUSE_STATE", "the history field %s must have the type Nat or U256", ci->fields[j].name);
+    if (!first_order(m, t) && !val_is(t, OP_KMAP))
+      return FAIL(c, "REFUSE_STATE", "the state field %s must have a first-order type: Nat, Flag, U256, Addr, Bytes32, Time, Option, Prod or List of them, or a Map K V", ci->fields[j].name);
+    if (ci->fields[j].history && !history_type_ok(m, t))
+      return FAIL(c, "REFUSE_STATE", "the history field %s must have the type Nat, U256, Map K V (with V Nat or U256) or List E (with E a word type)", ci->fields[j].name);
     /* First-order state types are closed after normalization. Keep that
        form for lowering, which reads them without a field environment. */
     fields[j] = ci->fields[j];
@@ -4724,8 +5189,6 @@ static int check_cofamily(Checker *c, const Decl *d) {
 }
 
 static int check_decl(Checker *c, const Decl *d) {
-  if ((d->is_event || d->is_state) && guest(c))
-    return kit_refused(c, d->is_state ? "the state form" : "an event");
   if (d->is_event)
     return 1;
   if (d->is_state)
@@ -4754,12 +5217,38 @@ static int check_decl(Checker *c, const Decl *d) {
   return check_def(c, d);
 }
 
+/* Register the closed C Refusal family (S4 U2, R-1, Q-S4-10).
+   origin = ORIGIN_DOMAIN makes it VIS_GUEST; every constructor is nullary. */
+static void register_refusal(Machine *m) {
+  uint32_t fam = m->family_count++;
+  uint32_t first = m->ctor_count;
+  uint32_t i;
+  FamilyInfo *f = &m->families[fam];
+  memset(f, 0, sizeof *f);
+  f->name = "Refusal";
+  f->first_ctor = first;
+  f->ctor_count = REFUSAL_COUNT;
+  f->origin = ORIGIN_DOMAIN;
+  f->block_first = fam;
+  f->block_count = 1u;
+  for (i = 0; i < REFUSAL_COUNT; i++) {
+    CtorInfo *ci = &m->ctors[m->ctor_count++];
+    memset(ci, 0, sizeof *ci);
+    ci->name = REFUSAL_NAMES[i];
+    ci->family = fam;
+  }
+}
+
 int check_program(Arena *arena, const DeclList *decls, Machine *m, Diag *diag, CheckMode mode) {
   Checker c;
   size_t ctors = 0;
   size_t extra = 0;
+  size_t fam_cap;
+  size_t ctor_cap;
   size_t i;
   memset(m, 0, sizeof *m);
+  for (i = 0; i < (size_t)TIME_OP_COUNT; i++)
+    m->time_defs[i] = UINT32_MAX;
   m->arena = arena;
   m->diag = diag;
   m->fuel = EVAL_FUEL_STEPS;
@@ -4771,14 +5260,17 @@ int check_program(Arena *arena, const DeclList *decls, Machine *m, Diag *diag, C
     ctors += decls->items[i].ctor_count + (cofamily ? fields + 1u : 0u);
     extra += cofamily ? 2u * fields + 8u : 0u;
   }
+  fam_cap = decls->count + extra + 1u;
+  ctor_cap = ctors + REFUSAL_COUNT;
   m->defs = arena_alloc(arena, (decls->count + extra + 1u) * sizeof *m->defs);
-  m->families = arena_alloc(arena, (decls->count + extra + 1u) * sizeof *m->families);
-  m->ctors = arena_alloc(arena, (ctors + 1u) * sizeof *m->ctors);
+  m->families = arena_alloc(arena, (fam_cap + 1u) * sizeof *m->families);
+  m->ctors = arena_alloc(arena, (ctor_cap + 1u) * sizeof *m->ctors);
   if (m->defs == NULL || m->families == NULL || m->ctors == NULL)
     return diag_fail(diag, "OOM", NULL, "out of memory");
   m->def_cap = (uint32_t)(decls->count + extra);
-  m->family_cap = (uint32_t)(decls->count + extra);
-  m->ctor_cap = (uint32_t)ctors;
+  m->family_cap = (uint32_t)fam_cap;
+  m->ctor_cap = (uint32_t)ctor_cap;
+  register_refusal(m);
   memset(&c, 0, sizeof c);
   c.m = m;
   c.decls = decls;
@@ -4802,9 +5294,10 @@ int entry_of(Machine *m, const Value *type, Entry *out) {
   const Value *t = type;
   memset(out, 0, sizeof *out);
   while (t != NULL && t->kind == VAL_PI && out->param_count < ENTRY_PARAMS_MAX) {
-    if (!val_is(t->dom, OP_NAT) && !val_is(t->dom, OP_FLAG))
+    if (!val_is(t->dom, OP_NAT) && !val_is(t->dom, OP_FLAG) && !is_time_type(m, t->dom))
       return 0;
     out->param_flag[out->param_count] = val_is(t->dom, OP_FLAG);
+    out->param_time[out->param_count] = is_time_type(m, t->dom);
     t = closure_apply(m, t, val_var(m, out->param_count));
     out->param_count++;
   }
@@ -4812,7 +5305,8 @@ int entry_of(Machine *m, const Value *type, Entry *out) {
   out->result_option = val_is(t, OP_OPTION);
   t = out->result_option ? t->args[0] : t;
   out->result_flag = val_is(t, OP_FLAG);
-  return val_is(t, OP_NAT) || val_is(t, OP_FLAG);
+  out->result_time = is_time_type(m, t);
+  return val_is(t, OP_NAT) || val_is(t, OP_FLAG) || is_time_type(m, t);
 }
 
 static int parse_u64(const char *s, uint64_t *out) {
@@ -4830,11 +5324,11 @@ static int parse_u64(const char *s, uint64_t *out) {
   return 1;
 }
 
-/* The type of an entry argument (slice K3b adds U256 and Addr). */
-typedef enum { ARG_TYPE_NAT, ARG_TYPE_FLAG, ARG_TYPE_U256, ARG_TYPE_ADDR } ArgType;
+/* The type of an entry argument (slice K3b adds U256 and Addr; S4 U2 adds Bytes32; S4 U5 adds Time). */
+typedef enum { ARG_TYPE_NAT, ARG_TYPE_FLAG, ARG_TYPE_U256, ARG_TYPE_ADDR, ARG_TYPE_BYTES32, ARG_TYPE_TIME } ArgType;
 
 static const char *const ARG_TEXT[] = {
-  "Nat (0 to 2^64-1)", "Flag (0 or 1)", "U256 (5u or 0x and hex digits, then u)", "Addr (0x and 40 hex digits)",
+  "Nat (0 to 2^64-1)", "Flag (0 or 1)", "U256 (5u or 0x and hex digits, then u)", "Addr (0x and 40 hex digits)", "Bytes32 (0x and 64 hex digits)", "Time (0 to 2^64-1)",
 };
 
 static int hex_digit(char ch, int hex) {
@@ -4847,15 +5341,15 @@ static int hex_digit(char ch, int hex) {
   return -1;
 }
 
-/* A word literal: an Addr is 0x and 40 hex digits; a U256 is decimal digits,
-   or 0x and hex digits, then u. Returns 1 when TEXT is one. */
+/* A word literal: an Addr is 0x and 40 hex digits; a Bytes32 is 0x and 64
+   hex digits; a U256 is decimal digits, or 0x and hex digits, then u. */
 static int parse_word(const char *text, uint64_t sort, U256 *out) {
   size_t n = strlen(text);
   int hex = n > 2u && text[0] == '0' && text[1] == 'x';
   size_t start = hex ? 2u : 0u;
   size_t end = sort == WORD_U256 && n > 0u ? n - 1u : n;
   size_t i;
-  if (end <= start || (sort == WORD_U256 && text[end] != 'u') || (sort == WORD_ADDR && (!hex || n != 42u)))
+  if (end <= start || (sort == WORD_U256 && text[end] != 'u') || (sort == WORD_ADDR && (!hex || n != 42u)) || (sort == WORD_BYTES32 && (!hex || n != 66u)))
     return 0;
   u256_from_u64(out, 0);
   for (i = start; i < end; i++) {
@@ -4875,8 +5369,8 @@ static const Value *word_arg(Machine *m, const char *text, uint64_t sort) {
   return parse_word(text, sort, word) ? val_word(m, sort, word) : NULL;
 }
 
-/* An entry argument: a Nat in decimal, a Flag as 0 or 1, a U256 or an Addr
-   in the literal form of the language. */
+/* An entry argument: a Nat in decimal, a Flag as 0 or 1, a U256, Addr or
+   Bytes32 in the literal form of the language. */
 static const Value *entry_arg(Machine *m, const char *text, ArgType type) {
   uint64_t n = 0;
   const Value *v = NULL;
@@ -4893,6 +5387,12 @@ static const Value *entry_arg(Machine *m, const char *text, ArgType type) {
   case ARG_TYPE_ADDR:
     v = word_arg(m, text, WORD_ADDR);
     break;
+  case ARG_TYPE_BYTES32:
+    v = word_arg(m, text, WORD_BYTES32);
+    break;
+  case ARG_TYPE_TIME:
+    v = parse_u64(text, &n) ? val_time(m, n) : NULL;
+    break;
   }
   if (v == NULL && m->diag->code == NULL)
     diag_fail(m->diag, "EVAL_ARGS", m->def, "'%s' is not a %s", text, ARG_TEXT[type]);
@@ -4902,6 +5402,7 @@ static const Value *entry_arg(Machine *m, const char *text, ArgType type) {
 static int print_result(Machine *m, const char *name, const Value *v, FILE *out, FILE *err) {
   switch (v->kind) {
   case VAL_NAT:
+  case VAL_TIME:
     fprintf(out, "%llu\n", (unsigned long long)v->nat);
     return 0;
   case VAL_OP:
@@ -4988,7 +5489,7 @@ int eval_command(Machine *m, const char *name, char *const *args, int arg_count,
     return 0;
   }
   for (i = 0; i < entry.param_count && v != NULL; i++) {
-    const Value *arg = entry_arg(m, args[i], entry.param_flag[i] ? ARG_TYPE_FLAG : ARG_TYPE_NAT);
+    const Value *arg = entry_arg(m, args[i], entry.param_flag[i] ? ARG_TYPE_FLAG : entry.param_time[i] ? ARG_TYPE_TIME : ARG_TYPE_NAT);
     v = arg == NULL ? NULL : apply_value(m, v, arg);
   }
   if (v == NULL)
@@ -5010,6 +5511,7 @@ typedef struct {
   const char *path;
   uint32_t env;
   uint32_t out;
+  uint32_t refusal;
   uint32_t calls;
   const Value *state;
   char *buf;
@@ -5024,18 +5526,41 @@ static uint32_t find_family(const Machine *m, const char *name) {
   return NO_FAMILY;
 }
 
+int refusal_ctor_code(const Machine *m, uint32_t ctor_inst, uint32_t *code_out) {
+  uint32_t fam;
+  uint32_t idx;
+  if (m == NULL || ctor_inst >= m->ctor_count)
+    return 0;
+  fam = find_family(m, "Refusal");
+  if (fam == NO_FAMILY || m->ctors[ctor_inst].family != fam)
+    return 0;
+  idx = ctor_inst - m->families[fam].first_ctor;
+  if (idx >= REFUSAL_COUNT)
+    return 0;
+  if (code_out != NULL)
+    *code_out = refusal_code(idx);
+  return 1;
+}
+
 static int is_family(const Value *t, uint32_t family) {
   return t != NULL && val_is(t, OP_FAMILY) && t->inst == family;
 }
 
-static int arg_type(const Value *t, ArgType *out) {
-  *out = val_is(t, OP_FLAG) ? ARG_TYPE_FLAG : val_is(t, OP_U256) ? ARG_TYPE_U256 : val_is(t, OP_ADDR) ? ARG_TYPE_ADDR : ARG_TYPE_NAT;
-  return t != NULL && (val_is(t, OP_NAT) || val_is(t, OP_FLAG) || val_is(t, OP_U256) || val_is(t, OP_ADDR));
+static int arg_type(const Machine *m, const Value *t, ArgType *out) {
+  *out = val_is(t, OP_FLAG) ? ARG_TYPE_FLAG
+         : val_is(t, OP_U256) ? ARG_TYPE_U256
+         : val_is(t, OP_ADDR) ? ARG_TYPE_ADDR
+         : val_is(t, OP_BYTES32) ? ARG_TYPE_BYTES32
+         : is_time_type(m, t) ? ARG_TYPE_TIME
+         : ARG_TYPE_NAT;
+  return t != NULL && (val_is(t, OP_NAT) || val_is(t, OP_FLAG) || val_is(t, OP_U256) || val_is(t, OP_ADDR) || val_is(t, OP_BYTES32) || is_time_type(m, t));
 }
 
-/* Entry: (env : Env) -> (s : State) -> ARGS -> Option (Prod State (List Out)).
-   View: the same parameters, with a Nat, Flag, U256 or Addr result. Each
-   argument is a Nat, Flag, U256 or Addr. All other definitions are helpers. */
+/* Entry: (env : Env) -> (s : State) -> ARGS -> Option (Prod State (List Out))
+   or Sum Refusal (Prod State (List Out)) (Q-S4-3).
+   View: the same parameters, with a Nat, Flag, U256, Addr, Bytes32 or Time result.
+   Each argument is a Nat, Flag, U256, Addr, Bytes32 or Time. All other definitions
+   are helpers. */
 static Role role_of(Machine *m, const Run *r, const Value *type, RunCall *call) {
   const Value *t = type;
   const Value *p;
@@ -5047,14 +5572,19 @@ static Role role_of(Machine *m, const Run *r, const Value *type, RunCall *call) 
   if (t == NULL || t->kind != VAL_PI || !is_family(t->dom, m->state_family))
     return ROLE_HELPER;
   t = closure_apply(m, t, val_var(m, 1));
-  while (t != NULL && t->kind == VAL_PI && call->param_count < ENTRY_PARAMS_MAX && arg_type(t->dom, &kind)) {
+  while (t != NULL && t->kind == VAL_PI && call->param_count < ENTRY_PARAMS_MAX && arg_type(m, t->dom, &kind)) {
     call->params[call->param_count] = kind;
     t = closure_apply(m, t, val_var(m, call->param_count + 2u));
     call->param_count++;
   }
-  if (arg_type(t, &kind))
+  if (arg_type(m, t, &kind))
     return ROLE_VIEW;
-  p = val_is(t, OP_OPTION) ? t->args[0] : NULL;
+  if (val_is(t, OP_OPTION))
+    p = t->args[0];
+  else if (val_is(t, OP_SUM) && r->refusal != NO_FAMILY && is_family(t->args[0], r->refusal))
+    p = t->args[1];
+  else
+    p = NULL;
   if (val_is(p, OP_PROD) && is_family(p->args[0], m->state_family) && val_is(p->args[1], OP_LIST) && is_family(p->args[1]->args[0], r->out))
     return ROLE_ENTRY;
   return ROLE_HELPER;
@@ -5073,6 +5603,22 @@ static const Value *make_env(Machine *m, const Run *r, uint64_t now, const U256 
   args[0] = val_nat(m, now);
   args[1] = val_word(m, WORD_ADDR, caller);
   return args[0] == NULL || args[1] == NULL ? NULL : val_op(m, VAL_OP, OP_CTOR, m->families[r->env].first_ctor, 0, args, 2u);
+}
+
+/* 1 when any List field of state ST has length above LIST_MAX (S4 U12, Q-S4-12). */
+static int state_list_full(const Value *st) {
+  if (!val_is(st, OP_CTOR))
+    return 0;
+  for (uint32_t i = 0; i < st->argc; i++) {
+    const Value *u = st->args[i];
+    uint64_t n = 0;
+    while (val_is(u, OP_CONS) && u->argc == 2u) {
+      if (++n > (uint64_t)LIST_MAX)
+        return 1;
+      u = u->args[1];
+    }
+  }
+  return 0;
 }
 
 /* One call `NOW CALLER NAME ARGS...` (D-6 to D-8). Returns 0, 1, or 2 after
@@ -5125,8 +5671,21 @@ static int run_call(Machine *m, Run *r, uint32_t line, char *const *word, uint32
     fprintf(out, "%u %s revert\n", r->calls, name);
     return 0;
   }
-  if (!val_is(v, OP_SOME) || !val_is(v->args[0], OP_PAIR))
-    return diag_fail(m->diag, "EVAL_ENTRY", name, "%s:%u: the entry did not compute some or none", r->path, line) + 1;
+  if (val_is(v, OP_INL)) {
+    uint32_t code = 0;
+    if (!val_is(v->args[0], OP_CTOR) || !refusal_ctor_code(m, v->args[0]->inst, &code))
+      return diag_fail(m->diag, "EVAL_ENTRY", name, "%s:%u: the entry refusal is not a Refusal constructor", r->path, line) + 1;
+    if (!print_value(m, v, r->buf))
+      return 1;
+    fprintf(out, "%u %s %s\n", r->calls, name, r->buf);
+    return 0;
+  }
+  if ((!val_is(v, OP_SOME) && !val_is(v, OP_INR)) || !val_is(v->args[0], OP_PAIR))
+    return diag_fail(m->diag, "EVAL_ENTRY", name, "%s:%u: the entry did not compute some, none, inl or inr", r->path, line) + 1;
+  if (state_list_full(v->args[0]->args[0])) {
+    fprintf(out, "%u %s full\n", r->calls, name);
+    return 0;
+  }
   r->state = v->args[0]->args[0];
   fprintf(out, "%u %s ok\n", r->calls, name);
   for (v = v->args[0]->args[1]; val_is(v, OP_CONS); v = v->args[1]) {
@@ -5167,6 +5726,7 @@ int run_command(Machine *m, const char *path, const char *text, size_t len, FILE
   r.path = path;
   r.env = find_family(m, "Env");
   r.out = find_family(m, "Out");
+  r.refusal = find_family(m, "Refusal");
   r.buf = arena_alloc(m->arena, PRINT_MAX);
   m->def = "init";
   if (!m->has_state || init == NO_DEF || !is_family(m->defs[init].type, m->state_family) || r.env == NO_FAMILY)

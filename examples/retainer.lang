@@ -1,0 +1,311 @@
+-- S4 U7: the retainer records and checked constructors of domain/domain.lang.
+def segOk : Sum Refusal Segment := checkSegment 1 5 3u 2
+def segEqual : Sum Refusal Segment := checkSegment 5 5 3u 1
+def segOrder : Sum Refusal Segment := checkSegment 6 5 3u 2
+def segDen0 : Sum Refusal Segment := checkSegment 1 5 3u 0
+def winOk : Sum Refusal Window := checkWindow 10 20
+def winBad : Sum Refusal Window := checkWindow 21 20
+def dispOk : Sum Refusal Dispute := checkDispute (cons 0 (cons 10000 nil))
+def dispBad : Sum Refusal Dispute := checkDispute (cons 5000 (cons 10001 nil))
+def rateGood : Sum Refusal Rate := checkRate (cons (segment 1 5 3u 2) nil) (cons (mass 0 7u) nil)
+def rateBad : Sum Refusal Rate := checkRate (cons (segment 1 5 3u 2) (cons (segment 9 5 1u 1) nil)) nil
+def rateZeroDen : Sum Refusal Rate := checkRate (cons (segment 1 5 3u 0) nil) nil
+def rateZeroDenFirst : Sum Refusal Rate := checkRate (cons (segment 1 5 3u 0) (cons (segment 9 5 1u 1) nil)) nil
+def rateSegFirst : Sum Refusal Rate := checkRate (cons (segment 9 5 1u 1) (cons (segment 1 5 3u 0) nil)) nil
+def rateOverSum : Sum Refusal Rate := checkRate (cons (segment 0 1 0x8000000000000000000000000000000000000000000000000000000000000000u 1) (cons (segment 1 2 0x8000000000000000000000000000000000000000000000000000000000000000u 1) nil)) nil
+def polZeroDen : Sum Refusal Policy := checkPolicy (rate (cons (segment 1 5 3u 0) nil) nil) (window 9 3) (auth push flagNo) (dispute nil)
+def polBadWin : Sum Refusal Policy := checkPolicy (rate nil nil) (window 9 3) (auth push flagNo) (dispute nil)
+def polBadBps : Sum Refusal Policy := checkPolicy (rate nil nil) (window 3 9) (auth pullI flagYes) (dispute (cons 10001 nil))
+def engOk : Sum Refusal Engagement :=
+  checkEngagement 0x0000000000000000000000000000000000000001 0x0000000000000000000000000000000000000002 0x0000000000000000000000000000000000000003 0x0000000000000000000000000000000000000004 0x0000000000000000000000000000000000000000000000000000000000000000 (window 10 20)
+def segUntilOf : Nat := elim (fun (_ : Segment) => Nat) (fun (f : Nat) (u : Nat) (n : U256) (d : Nat) => u) (segment 1 5 3u 2)
+def bookOf : Book := mkBook 9u 4u 0u 7
+
+-- S4 U11: kit-mode retainer contract (Q-S4-U11-1..4, Q-S4-6, Q-S4-7).
+-- Limit: vault is a fixed Addr constant (external custody vault approved to this contract); policy history is a closed one-entry constant.
+state State := makeState (clientOf : Map Nat Addr) (firmOf : Map Nat Addr) (tokenOf : Map Nat Addr) (arbiterOf : Map Nat Addr) (scopeOf : Map Nat Bytes32) (startOf : Map Nat Nat) (endOf : Map Nat Nat) (instOf : Map Nat Nat) (signedAtOf : Map Nat Nat) (cancelAtOf : Map Nat Nat) (openOf : Map Nat Flag) (signedOf : Map Nat Flag) (cancelOf : Map Nat Flag) (verdictOf : Map Nat Flag) (closedOf : Map Nat Flag) history (fundedOf : Map Nat U256) history (withdrawnOf : Map Nat U256) history (disputedOf : Map Nat U256) history (refundedOf : Map Nat U256)
+
+def init : State := makeState mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty mapEmpty
+
+def vault : Addr := 0x00000000000000000000000000000000000000cc
+def retPolicy : Policy := policy (rate (cons (segment 0 100 1000u 100) nil) nil) (window 0 1000) (auth push flagNo) (dispute nil)
+def retHistory : PolicyHistory := cons (policyEntry 0 retPolicy) nil
+
+def outIfPos : U256 -> Out -> List Out -> List Out :=
+  fun (a : U256) (o : Out) (rest : List Out) =>
+    flagIf (u256Eq a 0u) rest (cons o rest)
+
+def engWithOpts : State -> Nat -> Option Nat -> Option Nat -> Engagement :=
+  fun (s : State) (i : Nat) (cs : Option Nat) (cn : Option Nat) =>
+    engagement (mapGet (clientOf s) i) (mapGet (firmOf s) i) (mapGet (tokenOf s) i) (mapGet (arbiterOf s) i) (mapGet (scopeOf s) i)
+      (window (mapGet (startOf s) i) (mapGet (endOf s) i)) cs cn
+
+def bookOfS : State -> Nat -> Book :=
+  fun (s : State) (i : Nat) =>
+    mkBook (mapGet (fundedOf s) i) (mapGet (withdrawnOf s) i) 0u 0
+
+def bookForSettle : State -> Nat -> Book :=
+  fun (s : State) (i : Nat) =>
+    mkBook (flagIf (natEq (mapGet (instOf s) i) 1) u256Max (mapGet (fundedOf s) i)) (mapGet (withdrawnOf s) i) 0u 0
+
+def earnedFor : State -> Nat -> Nat -> U256 :=
+  fun (s : State) (i : Nat) (t : Nat) =>
+    flagIf (mapGet (signedOf s) i)
+      (flagIf (mapGet (cancelOf s) i)
+        (earnedAt retHistory (engWithOpts s i (some (mapGet (signedAtOf s) i)) (some (mapGet (cancelAtOf s) i))) t)
+        (earnedAt retHistory (engWithOpts s i (some (mapGet (signedAtOf s) i)) none) t))
+      0u
+
+def withdrawableSigned : State -> Nat -> Book -> Nat -> U256 :=
+  fun (s : State) (i : Nat) (b : Book) (t : Nat) =>
+    flagIf (mapGet (cancelOf s) i)
+      (withdrawable retHistory (engWithOpts s i (some (mapGet (signedAtOf s) i)) (some (mapGet (cancelAtOf s) i))) b t)
+      (withdrawable retHistory (engWithOpts s i (some (mapGet (signedAtOf s) i)) none) b t)
+
+def unearnedSigned : State -> Nat -> Nat -> U256 :=
+  fun (s : State) (i : Nat) (t : Nat) =>
+    flagIf (mapGet (cancelOf s) i)
+      (unearned retHistory (engWithOpts s i (some (mapGet (signedAtOf s) i)) (some (mapGet (cancelAtOf s) i))) (bookOfS s i) t)
+      (unearned retHistory (engWithOpts s i (some (mapGet (signedAtOf s) i)) none) (bookOfS s i) t)
+
+def open : (env : Env) -> (s : State) -> (i : Nat) -> (client : Addr) -> (firm : Addr) -> (token : Addr) -> (arbiter : Addr) -> (scope : Bytes32) -> (st : Nat) -> (en : Nat) -> (inst : Nat) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (i : Nat) (client : Addr) (firm : Addr) (token : Addr) (arbiter : Addr) (scope : Bytes32) (st : Nat) (en : Nat) (inst : Nat) =>
+    flagIf (addrEq (caller env) client)
+      (flagIf (mapGet (openOf s) i)
+        (inl refuseEngagement)
+        (flagIf (natLe inst 2)
+          (bind (checkWindow st en)
+            (fun (_ : Window) =>
+              inr (pair
+                (makeState
+                  (mapSet (clientOf s) i client) (mapSet (firmOf s) i firm) (mapSet (tokenOf s) i token) (mapSet (arbiterOf s) i arbiter)
+                  (mapSet (scopeOf s) i scope) (mapSet (startOf s) i st) (mapSet (endOf s) i en) (mapSet (instOf s) i inst)
+                  (signedAtOf s) (cancelAtOf s)
+                  (mapSet (openOf s) i flagYes) (signedOf s) (cancelOf s) (verdictOf s) (closedOf s)
+                  (fundedOf s) (withdrawnOf s) (disputedOf s) (refundedOf s))
+                nil)))
+          (inl refuseEngagement)))
+      (inl refuseActor)
+
+def countersign : (env : Env) -> (s : State) -> (i : Nat) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (i : Nat) =>
+    flagIf (mapGet (openOf s) i)
+      (flagIf (addrEq (caller env) (mapGet (firmOf s) i))
+        (flagIf (mapGet (signedOf s) i)
+          (inl refuseEngagement)
+          (inr (pair
+            (makeState
+              (clientOf s) (firmOf s) (tokenOf s) (arbiterOf s)
+              (scopeOf s) (startOf s) (endOf s) (instOf s)
+              (mapSet (signedAtOf s) i (now env)) (cancelAtOf s)
+              (openOf s) (mapSet (signedOf s) i flagYes) (cancelOf s) (verdictOf s) (closedOf s)
+              (fundedOf s) (withdrawnOf s) (disputedOf s) (refundedOf s))
+            nil)))
+        (inl refuseActor))
+      (inl refuseEngagement)
+
+def fund : (env : Env) -> (s : State) -> (i : Nat) -> (amount : U256) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (i : Nat) (amount : U256) =>
+    flagIf (mapGet (signedOf s) i)
+      (flagIf (addrEq (caller env) (mapGet (clientOf s) i))
+        (flagIf (mapGet (cancelOf s) i)
+          (inl refuseEngagement)
+          (flagIf (mapGet (closedOf s) i)
+            (inl refuseClose)
+            (flagIf (natEq (mapGet (instOf s) i) 1)
+              (inl refuseEngagement)
+              (option (inl refuseOverflow)
+                (fun (fz : U256AddFits (mapGet (fundedOf s) i) amount) =>
+                  inr (pair
+                    (makeState
+                      (clientOf s) (firmOf s) (tokenOf s) (arbiterOf s)
+                      (scopeOf s) (startOf s) (endOf s) (instOf s)
+                      (signedAtOf s) (cancelAtOf s)
+                      (openOf s) (signedOf s) (cancelOf s) (verdictOf s) (closedOf s)
+                      (mapSet (fundedOf s) i (u256Add (mapGet (fundedOf s) i) amount fz))
+                      (withdrawnOf s) (disputedOf s) (refundedOf s))
+                    (outIfPos amount (pull (mapGet (tokenOf s) i) (mapGet (clientOf s) i) vault amount) nil)))
+                (u256AddFits (mapGet (fundedOf s) i) amount)))))
+        (inl refuseActor))
+      (inl refuseEngagement)
+
+def settleWith : State -> Nat -> U256 -> Sum Refusal (Prod State (List Out)) :=
+  fun (s : State) (i : Nat) (w : U256) =>
+    flagIf (natEq (mapGet (instOf s) i) 1)
+      (option (inl refuseOverflow)
+        (fun (ff : U256AddFits (mapGet (fundedOf s) i) w) =>
+          option (inl refuseOverflow)
+            (fun (fw : U256AddFits (mapGet (withdrawnOf s) i) w) =>
+              inr (pair
+                (makeState
+                  (clientOf s) (firmOf s) (tokenOf s) (arbiterOf s)
+                  (scopeOf s) (startOf s) (endOf s) (instOf s)
+                  (signedAtOf s) (cancelAtOf s)
+                  (openOf s) (signedOf s) (cancelOf s) (verdictOf s) (closedOf s)
+                  (mapSet (fundedOf s) i (u256Add (mapGet (fundedOf s) i) w ff))
+                  (mapSet (withdrawnOf s) i (u256Add (mapGet (withdrawnOf s) i) w fw))
+                  (disputedOf s) (refundedOf s))
+                (outIfPos w (pull (mapGet (tokenOf s) i) (mapGet (clientOf s) i) (mapGet (firmOf s) i) w) nil)))
+            (u256AddFits (mapGet (withdrawnOf s) i) w))
+        (u256AddFits (mapGet (fundedOf s) i) w))
+      (option (inl refuseOverflow)
+        (fun (fw : U256AddFits (mapGet (withdrawnOf s) i) w) =>
+          inr (pair
+            (makeState
+              (clientOf s) (firmOf s) (tokenOf s) (arbiterOf s)
+              (scopeOf s) (startOf s) (endOf s) (instOf s)
+              (signedAtOf s) (cancelAtOf s)
+              (openOf s) (signedOf s) (cancelOf s) (verdictOf s) (closedOf s)
+              (fundedOf s)
+              (mapSet (withdrawnOf s) i (u256Add (mapGet (withdrawnOf s) i) w fw))
+              (disputedOf s) (refundedOf s))
+            (outIfPos w (pull (mapGet (tokenOf s) i) vault (mapGet (firmOf s) i) w) nil)))
+        (u256AddFits (mapGet (withdrawnOf s) i) w))
+
+def settle : (env : Env) -> (s : State) -> (i : Nat) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (i : Nat) =>
+    flagIf (mapGet (signedOf s) i)
+      (flagIf (mapGet (closedOf s) i)
+        (inl refuseClose)
+        (flagIf (addrEq (caller env) (mapGet (firmOf s) i))
+          (settleWith s i (withdrawableSigned s i (bookForSettle s i) (now env)))
+          (inl refuseActor)))
+      (inl refuseEngagement)
+
+def cancel : (env : Env) -> (s : State) -> (i : Nat) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (i : Nat) =>
+    flagIf (mapGet (signedOf s) i)
+      (flagIf (mapGet (closedOf s) i)
+        (inl refuseClose)
+        (flagIf (mapGet (cancelOf s) i)
+          (inl refuseEngagement)
+          (flagIf (natLe (mapGet (endOf s) i) (now env))
+            (inl refuseEngagement)
+            (flagIf (flagIf (addrEq (caller env) (mapGet (clientOf s) i)) flagYes (addrEq (caller env) (mapGet (firmOf s) i)))
+              (inr (pair
+                (makeState
+                  (clientOf s) (firmOf s) (tokenOf s) (arbiterOf s)
+                  (scopeOf s) (startOf s) (endOf s) (instOf s)
+                  (signedAtOf s) (mapSet (cancelAtOf s) i (now env))
+                  (openOf s) (signedOf s) (mapSet (cancelOf s) i flagYes) (verdictOf s) (closedOf s)
+                  (fundedOf s) (withdrawnOf s) (disputedOf s) (refundedOf s))
+                nil))
+              (inl refuseActor)))))
+      (inl refuseEngagement)
+
+def arbitrateWith : State -> Nat -> Nat -> U256 -> Sum Refusal (Prod State (List Out)) :=
+  fun (s : State) (i : Nat) (bps : Nat) (u : U256) =>
+    option (inl refuseOverflow)
+      (fun (fd : U256AddFits (mapGet (disputedOf s) i) u) =>
+        inr (pair
+          (makeState
+            (clientOf s) (firmOf s) (tokenOf s) (arbiterOf s)
+            (scopeOf s) (startOf s) (endOf s) (instOf s)
+            (signedAtOf s) (cancelAtOf s)
+            (openOf s) (signedOf s) (cancelOf s) (mapSet (verdictOf s) i flagYes) (closedOf s)
+            (fundedOf s) (withdrawnOf s)
+            (mapSet (disputedOf s) i (u256Add (mapGet (disputedOf s) i) u fd))
+            (refundedOf s))
+          (outIfPos (disputeFirm u bps) (pull (mapGet (tokenOf s) i) vault (mapGet (firmOf s) i) (disputeFirm u bps))
+            (outIfPos (disputeClient u bps) (pull (mapGet (tokenOf s) i) vault (mapGet (clientOf s) i) (disputeClient u bps)) nil))))
+      (u256AddFits (mapGet (disputedOf s) i) u)
+
+def arbitrate : (env : Env) -> (s : State) -> (i : Nat) -> (v : Nat) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (i : Nat) (v : Nat) =>
+    flagIf (mapGet (signedOf s) i)
+      (flagIf (mapGet (closedOf s) i)
+        (inl refuseClose)
+        (flagIf (addrEq (caller env) (mapGet (arbiterOf s) i))
+          (flagIf (mapGet (cancelOf s) i)
+            (flagIf (mapGet (verdictOf s) i)
+              (inl refuseVerdict)
+              (bind (checkBps v)
+                (fun (bps : Nat) =>
+                  arbitrateWith s i bps
+                    (u256Sub
+                      (unearned retHistory (engWithOpts s i (some (mapGet (signedAtOf s) i)) (some (mapGet (cancelAtOf s) i))) (bookOfS s i) (now env))
+                      (mapGet (disputedOf s) i)))))
+            (inl refuseVerdict))
+          (inl refuseActor)))
+      (inl refuseEngagement)
+
+def closeWith : State -> Nat -> U256 -> U256 -> Sum Refusal (Prod State (List Out)) :=
+  fun (s : State) (i : Nat) (w : U256) (r : U256) =>
+    flagIf (natEq (mapGet (instOf s) i) 1)
+      (option (inl refuseOverflow)
+        (fun (ff : U256AddFits (mapGet (fundedOf s) i) w) =>
+          option (inl refuseOverflow)
+            (fun (fw : U256AddFits (mapGet (withdrawnOf s) i) w) =>
+              option (inl refuseOverflow)
+                (fun (fr : U256AddFits (mapGet (refundedOf s) i) r) =>
+                  inr (pair
+                    (makeState
+                      (clientOf s) (firmOf s) (tokenOf s) (arbiterOf s)
+                      (scopeOf s) (startOf s) (endOf s) (instOf s)
+                      (signedAtOf s) (cancelAtOf s)
+                      (openOf s) (signedOf s) (cancelOf s) (verdictOf s) (mapSet (closedOf s) i flagYes)
+                      (mapSet (fundedOf s) i (u256Add (mapGet (fundedOf s) i) w ff))
+                      (mapSet (withdrawnOf s) i (u256Add (mapGet (withdrawnOf s) i) w fw))
+                      (disputedOf s)
+                      (mapSet (refundedOf s) i (u256Add (mapGet (refundedOf s) i) r fr)))
+                    (outIfPos w (pull (mapGet (tokenOf s) i) (mapGet (clientOf s) i) (mapGet (firmOf s) i) w)
+                      (outIfPos r (pull (mapGet (tokenOf s) i) vault (mapGet (clientOf s) i) r) nil))))
+                (u256AddFits (mapGet (refundedOf s) i) r))
+            (u256AddFits (mapGet (withdrawnOf s) i) w))
+        (u256AddFits (mapGet (fundedOf s) i) w))
+      (option (inl refuseOverflow)
+        (fun (fw : U256AddFits (mapGet (withdrawnOf s) i) w) =>
+          option (inl refuseOverflow)
+            (fun (fr : U256AddFits (mapGet (refundedOf s) i) r) =>
+              inr (pair
+                (makeState
+                  (clientOf s) (firmOf s) (tokenOf s) (arbiterOf s)
+                  (scopeOf s) (startOf s) (endOf s) (instOf s)
+                  (signedAtOf s) (cancelAtOf s)
+                  (openOf s) (signedOf s) (cancelOf s) (verdictOf s) (mapSet (closedOf s) i flagYes)
+                  (fundedOf s)
+                  (mapSet (withdrawnOf s) i (u256Add (mapGet (withdrawnOf s) i) w fw))
+                  (disputedOf s)
+                  (mapSet (refundedOf s) i (u256Add (mapGet (refundedOf s) i) r fr)))
+                (outIfPos w (pull (mapGet (tokenOf s) i) vault (mapGet (firmOf s) i) w)
+                  (outIfPos r (pull (mapGet (tokenOf s) i) vault (mapGet (clientOf s) i) r) nil))))
+            (u256AddFits (mapGet (refundedOf s) i) r))
+        (u256AddFits (mapGet (withdrawnOf s) i) w))
+
+def close : (env : Env) -> (s : State) -> (i : Nat) -> (t : Nat) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (i : Nat) (t : Nat) =>
+    flagIf (mapGet (signedOf s) i)
+      (flagIf (mapGet (closedOf s) i)
+        (inl refuseClose)
+        (flagIf (natEq t (now env))
+          (flagIf (flagIf (mapGet (cancelOf s) i) (mapGet (verdictOf s) i) (natLe (mapGet (endOf s) i) (now env)))
+            (closeWith s i
+              (withdrawableSigned s i (bookForSettle s i) (now env))
+              (u256Sub (unearnedSigned s i (now env)) (mapGet (disputedOf s) i)))
+            (inl refuseClose))
+          (inl refuseClose)))
+      (inl refuseEngagement)
+
+def amendPolicy : (env : Env) -> (s : State) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) => inl refuseAmend
+
+def fundedView : (env : Env) -> (s : State) -> (i : Nat) -> U256 :=
+  fun (env : Env) (s : State) (i : Nat) => mapGet (fundedOf s) i
+
+def withdrawnView : (env : Env) -> (s : State) -> (i : Nat) -> U256 :=
+  fun (env : Env) (s : State) (i : Nat) => mapGet (withdrawnOf s) i
+
+def earnedView : (env : Env) -> (s : State) -> (i : Nat) -> U256 :=
+  fun (env : Env) (s : State) (i : Nat) => earnedFor s i (now env)
+
+def unearnedView : (env : Env) -> (s : State) -> (i : Nat) -> U256 :=
+  fun (env : Env) (s : State) (i : Nat) =>
+    flagIf (mapGet (signedOf s) i) (unearnedSigned s i (now env)) (mapGet (fundedOf s) i)
+
+def balanceView : (env : Env) -> (s : State) -> (i : Nat) -> U256 :=
+  fun (env : Env) (s : State) (i : Nat) =>
+    u256Sub (u256Sub (u256Sub (mapGet (fundedOf s) i) (mapGet (withdrawnOf s) i)) (mapGet (disputedOf s) i)) (mapGet (refundedOf s) i)
+
+def escrowView : (env : Env) -> (s : State) -> (i : Nat) -> U256 :=
+  fun (env : Env) (s : State) (i : Nat) =>
+    u256Sub (u256Sub (flagIf (mapGet (signedOf s) i) (unearnedSigned s i (now env)) (mapGet (fundedOf s) i)) (mapGet (disputedOf s) i)) (mapGet (refundedOf s) i)

@@ -1,0 +1,12 @@
+-- S4 U9: parallel history Lists append together with time head now e.
+state State := makeState history (times : List Nat) history (hashes : List Bytes32)
+
+def init : State := makeState nil nil
+
+def record : (e : Env) -> (s : State) -> (h : Bytes32) -> Sum Refusal (Prod State (List Out)) :=
+  fun (e : Env) (s : State) (h : Bytes32) =>
+    inr (pair (makeState (cons (now e) (times s)) (cons h (hashes s))) nil)
+
+def keep : (e : Env) -> (s : State) -> Sum Refusal (Prod State (List Out)) :=
+  fun (e : Env) (s : State) =>
+    inr (pair (makeState (times s) (hashes s)) nil)

@@ -4,9 +4,10 @@ This file holds the rulings, the reading of the no-trap rule on the
 tcc-evm-contract kit, the codebase database, the type formers, the base
 signature, the governance design, the targets, the agent surface, the slices
 and the open questions. `design/DESIGN.md` is the only source of the
-rulings. Slices S0 to S2 are built today: the seed kit, the S1
-probe, and the S2 Cubical TT front end with core and evaluator trap
-removal. S1 ruled the
+rulings. Slices S0 to S4 are built today: the seed kit, the S1
+probe and rulings, the S2 Cubical TT front end with core and evaluator trap
+removal, the S3 SQLite codebase database, and the S4 retainer base signature
+and trap-free EVM lowering. S1 ruled the
 open questions of section 10 (section 1, "The S1 rulings"). A row that still
 says "reading" is the working reading: no S1 ruling changed it.
 
@@ -183,8 +184,9 @@ or `Sum` values (reading).
 
 New for the EVM (reading): each contract entry is a total function to a sum
 of a typed refusal and a result. Emitted bytecode has no `INVALID` (`0xfe`),
-no `Panic` and no unbounded loop. A failed ERC-20 call is a `Sum` value, not
-an untyped revert. Each entry has a static gas bound that `langc` prints in
+no `Panic` and no unbounded loop. `Out` (`pay`/`pull`) effects lower to
+`IR_STMT_CALL` after `SSTORE`s and map failed ERC-20 calls to boundary refusal
+`TOKEN_CALL` (`Refusal(4)`), rolling back state writes. Each entry has a static gas bound that `langc` prints in
 the ABI JSON. Running out of gas is a host limit, in the same class as
 memory exhaustion (like `EVAL_FUEL` and `EVAL_DEPTH` in `langc eval`, ruled
 host limits in `notary-lang` S2 `Q-S2-3`). The EVM encoding of the refusal
@@ -217,11 +219,20 @@ with their IR-level tests (`test/emittool.c`, `test/asmtool.c` and the
 `test/build.sh` byte pin). The guest rows that expected a trap now expect
 `REFUSE_TRAP` or a typed `Option` result.
 
+S4 status (2026-12-10): all S4 rows of the trap table above are done. `src/ir.h`
+and `src/lower.c` removed checked/trapping ops, `IR_STMT_TRAP`, `IR_STMT_SWITCH`
+and `IR_STMT_REVERT`; `src/evm.c` removed `Emit.trap`, `Trap()` (`0xae96083a`)
+and untyped empty `REVERT` in favor of one shared `Refusal(uint256)`
+(`0xf9f116ec`) block and `IrRefusal` boundary codes 0 to 6; `test/emittool.c`
+and `test/build.sh` test `IR_STMT_REFUSE` and `Refusal(uint256)`; and
+`build/evmscantool` enforces zero `INVALID`, zero undefined Shanghai opcodes,
+and zero `Trap()`/`Panic(uint256)` pushes across all built EVM contracts.
+
 R1 also applies to each target and each base type (reading):
 
 | # | Runtime error class | Removal |
 |---|---|---|
-| E-1 | EVM trap (`INVALID`, `Panic`, `Trap()` `0xae96083a`, failed ERC-20 call, trapping view, stored-list fold trap) | Total arithmetic and indexing (`Q-S1-9`), ERC-20 returns `Sum`, typed refusal encoding per `Q-S1-1`, EVM opcode scan gate, static gas bound in ABI JSON. |
+| E-1 | EVM trap (`INVALID`, `Panic`, `Trap()` `0xae96083a`, failed ERC-20 call, trapping view, stored-list fold trap) | Total arithmetic and indexing (`Q-S1-9`), `Out` `pay`/`pull` mapped to boundary refusal `TOKEN_CALL` (`Refusal(4)`), typed refusal encoding per `Q-S1-1`, EVM opcode scan gate, static gas bound in ABI JSON. |
 | E-2 | Wasm trap (`unreachable`, overflow, div-by-0, out-of-bounds memory or table) | No-trap Wasm writer (port `notary-lang` S2/S5) checked by `build/notraptool` opcode scan. |
 | E-3 | Thrown exception in the JS ES module | `BigInt` words, no `throw`, total decode; static scan for `throw` and unguarded `JSON.parse` (`build/esmtool`, port `notary-lang` S5). |
 | E-4 | Database I/O failure (disk full, busy lock, corrupt file) | Each database call returns a `Sum` (`Ok`, `Busy`, `Full`, `Corrupt`). Exhaustive match required (`notary-lang` S3). |
@@ -255,7 +266,8 @@ the test rows of `callers`, `type` and `find-by-signature`. One portable SQLite 
   every inferred type resolved and stored. `langc fmt` (S11) prints the tree
   with the S3 export printer, so a change of the text form cannot move a
   hash. `checker_hash` (`Q-S3-3`) is the Poseidon2 hash of the checker
-  source files (`src/front/*.[ch]`, `src/db/tree.c`), made at build time.
+  source files (`src/front/*.[ch]`, `src/db/tree.c`, `domain/domain.lang`,
+  `src/ir.h`), made at build time.
   Hash function: Poseidon2 over BN254 Fr, 32-byte BE, version element 1
   (S1-8).
 - `langc add FILE`: parses, checks and commits in one transaction (`BEGIN
@@ -313,11 +325,11 @@ Reading. `SPEC.md` holds the full signature. Source: `retainer-lang` `SPEC.md` s
 
 | Group | Types | Operations and laws |
 |---|---|---|
-| Core scalars | `Time` (`Nat`, seconds), `Amount` (`U256`, cancellative commutative monoid), `Flag`, `Option`, `Sum`, `List` | Total arithmetic (`Q-S1-9`), compare, saturating `sub`, `min` |
-| Policy | `Segment` (`from`, `until`, `num`, `den`, `from <= until`, `den != 0`), `Mass` (`at`, `amount`), `Rate` (`segments`, `masses`), `Window` (`start`, `end`, `start <= end`), `Instrument` (`push \| pull \| stream`), `Auth` (`instrument`, `paused`), `Dispute` (`List Nat` bps `<= 10000`), `Policy` (`Rate x Window x Auth x Dispute`) | `rateAt`; policy history `(t_i, policy_i)` ordered by `t_i`; future-only updates |
-| Engagement and Book | `Engagement` (`client`, `firm`, `token`, `scopeHash`, `window`, `countersignedAt`, `cancelledAt`, `policy`), `Book` (`funded`, `withdrawn`, lazy checkpoint `history`, `cursor`) | Derived `earned`, `recognized = min(funded, earned)`, `unearned = funded - recognized`, `withdrawable = recognized - withdrawn`; entries `open`, `countersign`, `fund`, `settle` (one meaning across push, pull and stream), `cancel`, `dispute`, `close`, `amend` |
-| Domain laws | Cubical paths over `Engagement`, `Book`, `Policy` | Instrument equivalence (`[[scheduled]] = [[pull]] = [[stream]]`), period additivity (`earned(t2) = earned(t1) + earned(t1, t2)`), custody (`withdrawn <= earned`, `withdrawn <= funded`, `balance >= unearned`, `dispute` acts on `unearned` residual only), causality (`amend` at `t*` acts on `(t*, end]` only; `REFUSE_HISTORY_WRITE`) |
-| EVM carriers | `Addr`, `U256`, `Bytes32`, `Event` | ERC-20 `transfer`/`transferFrom` returning `Sum Refusal Unit` (checks-effects-interactions; accepts `true` or empty return data), events (`UnearnedRevenue`), storage slots, `TIMESTAMP`, `CALLER` |
+| Core scalars | `Time` (unary domain family `tzero \| tsucc (tpred : Time)` with exact O(1) 64-bit fast path in eval and bounded EVM lowering; `Q-S4-5`, `Q-S4-5a`), `Amount` (`U256`, cancellative commutative monoid), `Flag`, `Option`, `Sum`, `List` | Total arithmetic (`Q-S1-9`), compare, saturating `sub`, `min`, explicit `timeAddCap`/`timeSuccSat`/`timeAddSat` |
+| Policy | `Segment` (`segFrom`, `segUntil`, `segNum`, `segDen`, `segFrom <= segUntil`, `segDen != 0`), `Mass` (`massAt`, `massAmount`), `Rate` (`rateSegments`, `rateMasses`), `Window` (`winStart`, `winEnd`, `winStart <= winEnd`), `Instrument` (`push \| pullI \| stream`; `pullI` avoids `Out.pull`), `Auth` (`authInstrument`, `authPaused`), `Dispute` (`List Nat` bps `<= 10000`), `Policy` (`Rate x Window x Auth x Dispute`), `PolicyEntry`, `PolicyHistory` | `rateAt`; policy history `(t_i, policy_i)` ordered by `t_i`; future-only updates |
+| Engagement and Book | `Engagement` (`engClient`, `engFirm`, `engToken`, `engArbiter`, `engScopeHash`, `engWindow`, `engCountersignedAt`, `engCancelledAt`; no `policy` field, `Q-S4-7`), `Book` (`mkBook`: `bookFunded`, `bookWithdrawn`, `bookHistory`, `bookCursor`) | Derived `earnedAt`, `recognized = min(funded, earnedAt)`, `unearned = funded - recognized`, `withdrawable = recognized - withdrawn`; entries `open`, `countersign`, `fund`, `settle` (one meaning across `push`, `pullI` and `stream`), `cancel`, `arbitrate` (`dispute`), `close`, `amendPolicy` (`amend`) |
+| Domain laws | Cubical paths over `Engagement`, `Book`, `Policy` | Instrument equivalence (`[[push]] = [[pullI]] = [[stream]]`), period additivity (`earnedAt(t2) = earnedAt(t1) + earnedSpan(t1, t2)`), custody (`withdrawn <= earnedAt`, `withdrawn <= funded`, `balance = unearned`, `disputeFirm`/`disputeClient` act on `unearned` residual only), causality (`amend` at `t*` acts on `(t*, end]` only; `REFUSE_HISTORY_WRITE`) |
+| EVM carriers | `Addr`, `U256`, `Bytes32`, `Event`, `Refusal` | `Out` (`pay`/`pull`) lowered to ERC-20 `transfer`/`transferFrom` (`IR_STMT_CALL`, checks-effects-interactions; accepts `true` or empty return data with `EXTCODESIZE > 0`, else boundary refusal `TOKEN_CALL` code 4), events (`UnearnedRevenue`), storage slots, `TIMESTAMP`, `CALLER` |
 | Governance (R5) | `Model`, `Prompt`, `Genome`, `Population`, `Fitness`, `Seed`, `GovProof`, `GovRefusal` | `mkModel`, `mkPrompt`, `mkGenome`, `seedFromRoot`, `infer`, `score`, `govSelect`, `govCrossover`, `govMutate`, `govEvolve`, `govProve`, `govVerify`, `govAmend` (port `notary-lang` S9) |
 
 Explicitly NOT admitted (removed from `retainer-lang` because R5 replaces
@@ -432,7 +444,7 @@ go-ahead (`Q-S1-6`).
 | S1 | `Q-S1` rulings; fill `SPEC.md` and `probe/CAPABILITY.md`; SQLite amalgamation probe with TinyCC (port `notary-lang` S1 `2f8bab8`) | Probe builds under TinyCC and opens `trustee.db`; `make check` exit 0 |
 | S2 | Cubical TT kernel port (`notary-lang` S2 / `rampart-lang` `b935f1a`) + R1 checker (`REFUSE_TRAP`, `REFUSE_CELL`, core/eval trap removal in `u256`, `core.h`, `eval.c`, `check.c`) | Old trap tests refuse or return typed results; path laws pass |
 | S3 | Codebase database (port `notary-lang` `215253e` `src/db/`, `test/dbtool.c` and `test/db/*.lang` (`Q-S3-1`); `errand-lang` `bf41526` is a read-only reference for the `callers`, `type` and `find-by-signature` test rows; `checker_hash` on `checks`; `unfolds` table) | `export` then `add` gives identical hashes; O(1) rename; same-type rehash without re-check; type change blocks commit; `checker_hash` invalidation tested |
-| S4 | Base signature from `retainer-lang` `SPEC.md` (no ballot/Kan primitives) with trap-free EVM lowering and entries (`ir.h`, `lower.c`, `evm.h`, `evm.c` trap paths replaced; ERC-20 `Sum`; static gas bounds) | Instrument equivalence, period additivity, custody and `REFUSE_HISTORY_WRITE` pass; zero `INVALID` and zero `Trap()` `0xae96083a` |
+| S4 | Base signature from `retainer-lang` `SPEC.md` (no ballot/Kan primitives) with trap-free EVM lowering and entries (`ir.h`, `lower.c`, `evm.h`, `evm.c` trap paths replaced; `Sum Refusal` entry returns and `TOKEN_CALL` boundary refusal for `Out` calls; static gas bounds) | Instrument equivalence, period additivity, custody and `REFUSE_HISTORY_WRITE` pass; zero `INVALID` and zero `Trap()` `0xae96083a` |
 | S5 | Run targets (T1): EVM bytecode (`--evm`), Wasm module (`--wasm`, port `notary-lang` S2/S5 + `build/notraptool`), JS ES module (`--esm`, port `notary-lang` S5 + `build/esmtool`) + differential gate | Opcode and no-`throw` scans pass; 4-way grid (`eval`, EVM, Wasm, ESM) has 0 mismatches |
 | S6 | PLONKish and AIR circuits (`--plonkish`, `--air`, port `notary-lang` S6 constraint IR + `cir_check` + `build/sattool`) | Every grid witness satisfies every constraint under `cir_check` and `build/sattool` |
 | S7 | RISC-V zkVM ELF (`--riscv`, port `notary-lang` S8 RV64IM ELF64 + `build/rvtool` + `build/rvchecktool`) | `build/rvtool --check` and `--run` agree with `langc eval`, 0 mismatches |
@@ -452,6 +464,26 @@ refusals, 171 evals, 75 EVM chain steps, 32 emit execution regressions) and
 Status 2026-12-09: S3 is done (units U1 to U10, rulings `Q-S3-1` to
 `Q-S3-4`). S3 gate: `make check` exit 0 with `db: 61 checks` (gate facts 1
 to 5) and 57 of 57 mutants killed. Next: S4.
+
+Status 2026-12-10: S4 is done (units U1 to U13 plus pre-commit review fixes). The rulings are `Q-S4-1`
+to `Q-S4-12`, `Q-S4-U8-1` and `Q-S4-U8-2`, `Q-S4-U9-1` and `Q-S4-U9-2`,
+`Q-S4-U11-1` to `Q-S4-U11-5` and `Q-S4-U12-1` to `Q-S4-U12-3`. S4 gate:
+`make check` exit 0 with 230 check refusals, 4 kit-only refusals, 266 evals,
+131 EVM chain steps, 31 dispatch checks, 43 emit execution regressions,
+17598 time grid checks, 3990 U256 law grid checks, `db: 68 checks` and
+`evmscan: 29 checked`. `build/evmscantool` finds zero `INVALID`, zero undefined
+Shanghai opcodes and zero `Trap()`/`Panic(uint256)` pushes across all 14 built
+EVM contracts. The U13 replay of the
+U2 to U12 mutant scripts killed 33 of 33 mutants. The EVM rows of
+`examples/retainer.lang` move to a post-S4 lowering sharing/CSE slice
+(`Q-S4-U12-3`), because each of `settle`, `arbitrate` and `close` is
+larger than 24,576 bytes alone. The U11 run rows cover `retainer.lang`.
+These open items continue after S4: `langc rename` on an absent database
+makes an empty database file before the `no name` refusal; no gate row
+covers the truncation branch of `query_rows` (`QueryEnv.out_limit` is 0 in
+each U7 call); with two names at one hash, `store_finals` finds a member
+by its first outside name only; no gate row covers the `recheck == NULL`
+refusal ("repoint with dependents"); the retainer EVM rows above. Next: S5.
 
 ## 10. Open questions for S1
 

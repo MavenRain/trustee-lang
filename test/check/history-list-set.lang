@@ -1,0 +1,4 @@
+-- REFUSE_HISTORY_WRITE: overwriting a history List with nil.
+state State := makeState history (times : List Nat)
+
+def clear : State -> State := fun (s : State) => makeState nil

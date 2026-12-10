@@ -21,6 +21,14 @@ for script in test/run/*.script; do
     fail=$((fail + 1))
   fi
 done
+# Guest mode run (no --kit) on examples/refusal.lang (S4 U2, Q-S4-2, Q-S4-3).
+status=0
+build/langc run examples/refusal.lang test/run/refusal.script >"$tmp/out" 2>"$tmp/err" || status=$?
+runs=$((runs + 1))
+if [ "$status" -ne 0 ] || ! cmp -s test/run/refusal.out "$tmp/out"; then
+  echo "FAIL run guest refusal: exit $status: $(head -n 1 "$tmp/err")"
+  fail=$((fail + 1))
+fi
 echo "runs: $runs checked"
 
 # run_refused STATUS CODE PROG LINE: `langc run PROG` on the one-line script

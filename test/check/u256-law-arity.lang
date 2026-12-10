@@ -1,0 +1,2 @@
+-- Negative test: too few arguments to u256AddComm without a Pi hint (TYPE_ARITY).
+def bad : U256 := u256AddComm 2u 3u

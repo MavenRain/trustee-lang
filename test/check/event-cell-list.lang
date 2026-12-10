@@ -1,0 +1,2 @@
+-- REFUSE_CELL: guest event field type cannot use non-word List.
+event LeakCell (x : (fun (_ : List Unit) => Nat) nil)

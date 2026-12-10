@@ -1,0 +1,3 @@
+-- PATH_END: Map Time Nat lookup on open key (tsucc t) must stay stuck, not collide with tzero.
+def m : Map Time Nat := mapSet mapEmpty tzero 1
+def bad : (t : Time) -> Path Nat (mapGet m (tsucc t)) 1 := fun (t : Time) => refl

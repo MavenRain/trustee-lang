@@ -20,6 +20,7 @@ static const char *abi_type(IrScalar s) {
   case IR_SCALAR_FLAG: return "bool";
   case IR_SCALAR_U256: return "uint256";
   case IR_SCALAR_ADDR: return "address";
+  case IR_SCALAR_BYTES32: return "bytes32";
   }
   return "uint256";
 }
@@ -112,6 +113,7 @@ static unsigned scalar_bits(IrScalar s) {
   case IR_SCALAR_FLAG: return 1;
   case IR_SCALAR_U256: return 256;
   case IR_SCALAR_ADDR: return 160;
+  case IR_SCALAR_BYTES32: return 256;
   }
   return 256;
 }
@@ -125,19 +127,44 @@ int target_write(const IrProgram *prog, TargetPart part, FILE *out, FILE *err) {
 }
 
 /* IR to EVM (C-K4b-1, C-K4b-7). Local k is the memory word at 32 * k. The
-   two words after the locals of an entry are a scratch for KECCAK and
-   MUL_TRAP: they use it only after both operands are on the stack. The
-   words after the scratch are the data of a LOG (C-K4-13). */
+   two words after the locals of an entry are a scratch for KECCAK: it uses
+   it only after both operands are on the stack. The words after the
+   scratch are the data of a LOG (C-K4-13). */
 typedef struct {
   Asm *a;
   uint64_t scratch;
-  Label revert;
-  Label trap;
+  Label refuse;
   EvmBuild failure;
 } Emit;
 
+/* Selector of Solidity custom error Refusal(uint256): cast sig 'Refusal(uint256)' (Q-S4-9). */
+#define REFUSAL_SELECTOR 0xf9f116ecu
+
 static void emit_ops(Asm *a, const Op *ops, size_t count) {
   for (size_t i = 0; i < count; i++) asm_op(a, ops[i]);
+}
+
+/* Shared refusal body after JUMPDEST: the uint256 code word is on top of the
+   stack. Writes the 4-byte Refusal(uint256) selector at memory 0 and the
+   32-byte code at memory 4, then reverts with 36 bytes (Q-S4-9). */
+static void emit_refusal(Asm *a) {
+  asm_push(a, REFUSAL_SELECTOR);
+  asm_push(a, 224);
+  emit_ops(a, (const Op[]){EVM_OP_SHL, EVM_OP_PUSH0, EVM_OP_MSTORE}, 3);
+  asm_push(a, 4);
+  asm_op(a, EVM_OP_MSTORE);
+  asm_push(a, 36);
+  emit_ops(a, (const Op[]){EVM_OP_PUSH0, EVM_OP_REVERT}, 2);
+}
+
+/* Conditional jump to the shared refusal block with CODE when the top stack
+   word is not zero. Pops CODE on the fall-through path. */
+static void emit_refuse_if(Emit *e, IrRefusal code) {
+  Asm *a = e->a;
+  asm_push(a, code);
+  asm_op(a, EVM_OP_SWAP1);
+  asm_jump_if(a, e->refuse);
+  asm_op(a, EVM_OP_POP);
 }
 
 static int emit_expr(Emit *e, const IrExpr *x);
@@ -163,21 +190,14 @@ static int emit_binary(Emit *e, const IrExpr *x) {
   static const Op min[] = {EVM_OP_DUP2,   EVM_OP_DUP2,  EVM_OP_SUB,   EVM_OP_SWAP2, EVM_OP_DUP2,
                            EVM_OP_LT,     EVM_OP_ISZERO, EVM_OP_SWAP2, EVM_OP_SWAP1, EVM_OP_SWAP2,
                            EVM_OP_MUL,    EVM_OP_SWAP1, EVM_OP_SUB};
-  static const Op add_trap[] = {EVM_OP_DUP1, EVM_OP_SWAP2, EVM_OP_ADD, EVM_OP_DUP1,
-                                EVM_OP_SWAP2, EVM_OP_SWAP1, EVM_OP_LT};
   Asm *a = e->a;
-  if (x->op == IR_OP_DIV || x->op == IR_OP_MOD) {
-    if (!emit_expr(e, x->right)) return 0;
-    emit_ops(a, (const Op[]){EVM_OP_DUP1, EVM_OP_ISZERO}, 2);
-    asm_jump_if(a, e->trap);
-    if (!emit_expr(e, x->left)) return 0;
-    asm_op(a, x->op == IR_OP_DIV ? EVM_OP_DIV : EVM_OP_MOD);
-    return 1;
-  }
   if (!emit_operands(e, x)) return 0;
   switch (x->op) {
   case IR_OP_ADD: asm_op(a, EVM_OP_ADD); asm_push(a, UINT64_MAX); asm_op(a, EVM_OP_AND); return 1;
   case IR_OP_WORD_ADD: asm_op(a, EVM_OP_ADD); return 1;
+  case IR_OP_WORD_MUL: asm_op(a, EVM_OP_MUL); return 1;
+  case IR_OP_DIV: asm_op(a, EVM_OP_DIV); return 1; /* NonZero divisor; EVM DIV is total */
+  case IR_OP_MOD: asm_op(a, EVM_OP_MOD); return 1;
   case IR_OP_MUL: asm_op(a, EVM_OP_MUL); asm_push(a, UINT64_MAX); asm_op(a, EVM_OP_AND); return 1;
   case IR_OP_SUB: emit_ops(a, sub_sat, sizeof sub_sat / sizeof sub_sat[0]); return 1;
   case IR_OP_EQ: asm_op(a, EVM_OP_EQ); return 1;
@@ -191,31 +211,6 @@ static int emit_binary(Emit *e, const IrExpr *x) {
     asm_push(a, UINT64_MAX);
     asm_op(a, EVM_OP_LT);
     return 1;
-  case IR_OP_ADD64:
-  case IR_OP_MUL64:
-    emit_ops(a, (const Op[]){x->op == IR_OP_ADD64 ? EVM_OP_ADD : EVM_OP_MUL, EVM_OP_DUP1}, 2);
-    asm_push(a, UINT64_MAX);
-    asm_op(a, EVM_OP_LT);
-    asm_jump_if(a, e->trap);
-    return 1;
-  case IR_OP_ADD_TRAP:
-    emit_ops(a, add_trap, sizeof add_trap / sizeof add_trap[0]);
-    asm_jump_if(a, e->trap);
-    return 1;
-  case IR_OP_MUL_TRAP: /* left != 0 and product / left != right */
-    asm_op(a, EVM_OP_DUP1);
-    emit_store(a, e->scratch);
-    asm_op(a, EVM_OP_DUP2);
-    emit_store(a, e->scratch + 32);
-    emit_ops(a, (const Op[]){EVM_OP_MUL, EVM_OP_DUP1}, 2);
-    emit_load(a, e->scratch);
-    emit_ops(a, (const Op[]){EVM_OP_SWAP1, EVM_OP_DIV}, 2);
-    emit_load(a, e->scratch + 32);
-    emit_ops(a, (const Op[]){EVM_OP_EQ, EVM_OP_ISZERO}, 2);
-    emit_load(a, e->scratch);
-    emit_ops(a, (const Op[]){EVM_OP_ISZERO, EVM_OP_ISZERO, EVM_OP_AND}, 3);
-    asm_jump_if(a, e->trap);
-    return 1;
   case IR_OP_KECCAK:
     /* LEFT is on top, and the preimage is LEFT followed by RIGHT. */
     emit_store(a, e->scratch);
@@ -224,8 +219,6 @@ static int emit_binary(Emit *e, const IrExpr *x) {
     asm_push(a, e->scratch);
     asm_op(a, EVM_OP_SHA3);
     return 1;
-  case IR_OP_DIV:
-  case IR_OP_MOD: return 0;
   }
   return 0;
 }
@@ -271,8 +264,10 @@ static int emit_stmt(Emit *e, const IrStmt *s) {
     if (!emit_expr(e, s->value) || !emit_expr(e, s->expr)) return 0;
     asm_op(a, EVM_OP_SSTORE);
     return 1;
-  case IR_STMT_TRAP: asm_jump(a, e->trap); return 1;
-  case IR_STMT_REVERT: asm_jump(a, e->revert); return 1;
+  case IR_STMT_REFUSE:
+    asm_push(a, s->code);
+    asm_jump(a, e->refuse);
+    return 1;
   case IR_STMT_STOP: asm_op(a, EVM_OP_STOP); return 1;
   case IR_STMT_RETURN: /* a view (C-K4-10): the word at memory 0, 32 bytes */
     if (!emit_expr(e, s->expr)) return 0;
@@ -309,10 +304,11 @@ static int emit_stmt(Emit *e, const IrStmt *s) {
     asm_push(a, e->scratch);
     asm_push(a, 4u + 32u * (uint64_t)s->field_count);
     asm_push(a, at);
-    asm_op(a, EVM_OP_PUSH0); /* 0 wei, all gas (C-K4d-7) */
+    asm_op(a, EVM_OP_PUSH0); /* 0 wei, capped gas (Q-S4-12, Q-S4-U12-2) */
     if (!emit_expr(e, s->expr)) return 0;
-    emit_ops(a, (const Op[]){EVM_OP_GAS, EVM_OP_CALL, EVM_OP_ISZERO}, 3);
-    asm_jump_if(a, e->revert);
+    asm_push(a, TOKEN_GAS_CAP);
+    emit_ops(a, (const Op[]){EVM_OP_CALL, EVM_OP_ISZERO}, 2);
+    emit_refuse_if(e, IR_REFUSAL_TOKEN_CALL);
     /* Success: 32 bytes of return data equal to 1, or no return data from a token with code. */
     asm_op(a, EVM_OP_RETURNDATASIZE);
     asm_push(a, 32);
@@ -323,7 +319,7 @@ static int emit_stmt(Emit *e, const IrStmt *s) {
     emit_ops(a, (const Op[]){EVM_OP_EQ, EVM_OP_AND, EVM_OP_RETURNDATASIZE, EVM_OP_ISZERO}, 4);
     if (!emit_expr(e, s->expr)) return 0;
     emit_ops(a, (const Op[]){EVM_OP_EXTCODESIZE, EVM_OP_ISZERO, EVM_OP_ISZERO, EVM_OP_AND, EVM_OP_OR, EVM_OP_ISZERO}, 6);
-    asm_jump_if(a, e->revert);
+    emit_refuse_if(e, IR_REFUSAL_TOKEN_CALL);
     return 1;
   }
   case IR_STMT_REPEAT: { /* as Wasm: the body sees the counter values N down to 1 */
@@ -345,7 +341,6 @@ static int emit_stmt(Emit *e, const IrStmt *s) {
     return 1;
   }
   case IR_STMT_ALLOC:
-  case IR_STMT_SWITCH:
   case IR_STMT_WHILE: return 0;
   }
   return 0;
@@ -357,11 +352,11 @@ static int emit_block(Emit *e, IrBlock b) {
   return ok;
 }
 
-/* Entry FN at label LABEL (C-K4b-1): pop the selector, revert on call data
-   shorter than 4 + 32 * N, store argument word k at local k after the
-   dirty-bit check (C-K4-6: a dirty word gives the empty REVERT), then the
-   body. The body of a view ends in RETURN (C-K4-10). Returns 0 on an IR
-   form that the EVM back end does not lower. */
+/* Entry FN at label LABEL (C-K4b-1, Q-S4-10): pop the selector, refuse with
+   BAD_CALLDATA on call data shorter than 4 + 32 * N, store argument word k at
+   local k after the dirty-bit check (C-K4-6: a dirty word refuses with
+   DIRTY_ARG), then run the body. The body of a view ends in RETURN (C-K4-10).
+   Returns 0 on an IR form that the EVM back end does not lower. */
 static int evm_entry(Emit *e, const IrFunc *fn, Label label) {
   Asm *a = e->a;
   e->scratch = 32u * (uint64_t)fn->local_count;
@@ -369,7 +364,7 @@ static int evm_entry(Emit *e, const IrFunc *fn, Label label) {
   asm_op(a, EVM_OP_POP);
   asm_push(a, 4u + 32u * (uint64_t)fn->param_count);
   emit_ops(a, (const Op[]){EVM_OP_CALLDATASIZE, EVM_OP_LT}, 2);
-  asm_jump_if(a, e->revert);
+  emit_refuse_if(e, IR_REFUSAL_BAD_CALLDATA);
   for (size_t k = 0; k < fn->param_count; k++) {
     unsigned bits = scalar_bits(fn->params[k]);
     asm_push(a, 4u + 32u * (uint64_t)k);
@@ -378,20 +373,21 @@ static int evm_entry(Emit *e, const IrFunc *fn, Label label) {
       asm_op(a, EVM_OP_DUP1);
       asm_push(a, bits);
       asm_op(a, EVM_OP_SHR);
-      asm_jump_if(a, e->revert);
+      emit_refuse_if(e, IR_REFUSAL_DIRTY_ARG);
     }
     emit_store(a, 32u * (uint64_t)k);
   }
   return emit_block(e, fn->body);
 }
 
-/* The runtime (C-K4b-1; slice K4c: the entries and the views, C-K4-10). The
-   dispatcher head reverts on a call value or on call data shorter than 4
-   bytes (C-K4-11), puts the selector on the stack and jumps to function i
-   (an entry or a view) at label FIRST + i on a match.
-   An unknown selector falls through to the shared empty REVERT block
-   (C-K4-8). The shared Trap() REVERT block (C-K4-9), the entries and the
-   views come after it. */
+/* The runtime (C-K4b-1; slice K4c: the entries and the views, C-K4-10;
+   S4 U4: Q-S4-9, Q-S4-10). The dispatcher head refuses with CALL_VALUE on a
+   nonzero call value or with BAD_CALLDATA on call data shorter than 4 bytes
+   (C-K4-11), puts the selector on the stack and jumps to function i (an entry
+   or a view) at label FIRST + i on a match. An unknown selector falls through
+   with UNKNOWN_SELECTOR to the single shared Refusal(uint256) REVERT block.
+   The entries and the views come after it. No block reverts with Trap()
+   (S4 U3, S1-1). */
 static EvmBuild evm_runtime(Asm *a, const IrProgram *prog, Label first) {
   uint64_t hits[ASM_LABELS];
   if (prog->func_count > ASM_LABELS) return EVM_BUILD_SIZE;
@@ -400,12 +396,12 @@ static EvmBuild evm_runtime(Asm *a, const IrProgram *prog, Label first) {
     for (size_t j = 0; j < i; j++)
       if (hits[j] == hits[i]) return EVM_BUILD_SELECTOR;
   }
-  Emit e = {a, 0, asm_label(a), asm_label(a), EVM_BUILD_IR};
+  Emit e = {a, 0, asm_label(a), EVM_BUILD_IR};
   asm_op(a, EVM_OP_CALLVALUE);
-  asm_jump_if(a, e.revert);
+  emit_refuse_if(&e, IR_REFUSAL_CALL_VALUE);
   asm_push(a, 4);
   emit_ops(a, (const Op[]){EVM_OP_CALLDATASIZE, EVM_OP_LT}, 2);
-  asm_jump_if(a, e.revert);
+  emit_refuse_if(&e, IR_REFUSAL_BAD_CALLDATA);
   asm_push(a, 0);
   asm_op(a, EVM_OP_CALLDATALOAD);
   asm_push(a, 224);
@@ -416,14 +412,9 @@ static EvmBuild evm_runtime(Asm *a, const IrProgram *prog, Label first) {
     asm_op(a, EVM_OP_EQ);
     asm_jump_if(a, first + (Label)i);
   }
-  asm_jumpdest(a, e.revert);
-  emit_ops(a, (const Op[]){EVM_OP_PUSH0, EVM_OP_PUSH0, EVM_OP_REVERT}, 3);
-  asm_jumpdest(a, e.trap);
-  asm_push(a, 0xae96083aU);
-  asm_push(a, 224);
-  emit_ops(a, (const Op[]){EVM_OP_SHL, EVM_OP_PUSH0, EVM_OP_MSTORE}, 3);
-  asm_push(a, 4);
-  emit_ops(a, (const Op[]){EVM_OP_PUSH0, EVM_OP_REVERT}, 2);
+  asm_push(a, IR_REFUSAL_UNKNOWN_SELECTOR);
+  asm_jumpdest(a, e.refuse);
+  emit_refusal(a);
   int ok = 1;
   for (size_t i = 0; ok && i < prog->func_count; i++) ok = evm_entry(&e, &prog->funcs[i], first + (Label)i);
   return ok ? EVM_BUILD_OK : e.failure;
@@ -469,4 +460,144 @@ EvmBuild evm_build(const IrProgram *prog, const unsigned char (*pairs)[64], size
   fclose(sink);
   free(a);
   return result;
+}
+
+/* Conservative Shanghai/EIP-2929 opcode costs for the IR cost walk
+   (S4 U12, Q-S4-12). */
+enum {
+  GAS_SLOAD = 2100,
+  GAS_SSTORE = 22100,
+  GAS_CALL_ACCESS = 2600,
+  GAS_EXTCODESIZE = 2600,
+  GAS_LOG1_BASE = 750,
+  GAS_LOG_WORD = 256,
+  GAS_KECCAK_64 = 42,
+  GAS_REFUSAL_BLOCK = 26,
+  GAS_REFUSE_CHECK = 21,
+  GAS_DISPATCH_HEAD = 63,
+  GAS_SELECTOR_STEP = 22
+};
+
+static uint64_t gas_add(uint64_t a, uint64_t b) {
+  return a > UINT64_MAX - b ? UINT64_MAX : a + b;
+}
+
+static uint64_t gas_mul(uint64_t a, uint64_t b) {
+  return b != 0 && a > UINT64_MAX / b ? UINT64_MAX : a * b;
+}
+
+static uint64_t gas_max(uint64_t a, uint64_t b) {
+  return a >= b ? a : b;
+}
+
+static uint64_t cost_op(IrOp op) {
+  switch (op) {
+  case IR_OP_ADD: return 9u;
+  case IR_OP_SUB: return 26u;
+  case IR_OP_MUL: return 11u;
+  case IR_OP_EQ: return 3u;
+  case IR_OP_LE: return 6u;
+  case IR_OP_ADD_CARRY: return 9u;
+  case IR_OP_MUL_CARRY: return 11u;
+  case IR_OP_OR: return 3u;
+  case IR_OP_LT: return 3u;
+  case IR_OP_DIV: return 5u;
+  case IR_OP_MIN: return 41u;
+  case IR_OP_KECCAK: return 18u + (uint64_t)GAS_KECCAK_64;
+  case IR_OP_WORD_ADD: return 3u;
+  case IR_OP_MOD: return 5u;
+  case IR_OP_WORD_MUL: return 5u;
+  }
+  return 0u;
+}
+
+static uint64_t cost_expr(const IrExpr *x) {
+  if (x == NULL) return 0u;
+  switch (x->kind) {
+  case IR_EXPR_CONST: return 3u;
+  case IR_EXPR_LOCAL: return 6u;
+  case IR_EXPR_BINARY: return gas_add(gas_add(cost_expr(x->right), cost_expr(x->left)), cost_op(x->op));
+  case IR_EXPR_LOAD: return 0u;
+  case IR_EXPR_WORD: return 3u;
+  case IR_EXPR_ENV: return 2u;
+  case IR_EXPR_SLOAD: return gas_add(cost_expr(x->left), (uint64_t)GAS_SLOAD);
+  }
+  return 0u;
+}
+
+static uint64_t cost_block(IrBlock b, uint64_t *max_words, uint64_t locals);
+
+static uint64_t cost_stmt(const IrStmt *s, uint64_t *max_words, uint64_t locals) {
+  if (s == NULL) return 0u;
+  switch (s->kind) {
+  case IR_STMT_SET:
+    return gas_add(cost_expr(s->expr), 6u);
+  case IR_STMT_IF: {
+    uint64_t cond = gas_add(cost_expr(s->expr), 16u);
+    uint64_t yes = gas_add(cost_block(s->body, max_words, locals), 12u);
+    uint64_t no = gas_add(cost_block(s->otherwise, max_words, locals), 2u);
+    return gas_add(cond, gas_max(yes, no));
+  }
+  case IR_STMT_SSTORE:
+    return gas_add(gas_add(cost_expr(s->value), cost_expr(s->expr)), (uint64_t)GAS_SSTORE);
+  case IR_STMT_REFUSE:
+    return gas_add(14u, (uint64_t)GAS_REFUSAL_BLOCK);
+  case IR_STMT_STOP:
+    return 0u;
+  case IR_STMT_RETURN:
+    return gas_add(cost_expr(s->expr), 10u);
+  case IR_STMT_LOG: {
+    uint64_t need = gas_add(gas_add(locals, 2u), (uint64_t)s->field_count);
+    if (need > *max_words) *max_words = need;
+    uint64_t total = gas_add(9u + (uint64_t)GAS_LOG1_BASE, gas_mul((uint64_t)GAS_LOG_WORD, (uint64_t)s->field_count));
+    for (size_t i = 0; i < s->field_count; i++)
+      total = gas_add(total, gas_add(cost_expr(s->fields[i]), 6u));
+    return total;
+  }
+  case IR_STMT_CALL: {
+    uint64_t need = gas_add(gas_add(locals, 3u), (uint64_t)s->field_count);
+    if (need > *max_words) *max_words = need;
+    uint64_t expr_cost = cost_expr(s->expr);
+    uint64_t call_cost = gas_add((uint64_t)GAS_CALL_ACCESS, (uint64_t)TOKEN_GAS_CAP);
+    uint64_t total = gas_add(gas_add(114u + (uint64_t)GAS_EXTCODESIZE, call_cost), gas_mul(2u, expr_cost));
+    for (size_t i = 0; i < s->field_count; i++)
+      total = gas_add(total, gas_add(cost_expr(s->fields[i]), 6u));
+    return total;
+  }
+  case IR_STMT_REPEAT: {
+    uint64_t setup = gas_add(cost_expr(s->expr), 30u);
+    uint64_t iter = gas_add(cost_block(s->body, max_words, locals), 52u);
+    return gas_add(setup, gas_mul((uint64_t)LIST_MAX, iter));
+  }
+  case IR_STMT_ALLOC:
+  case IR_STMT_WHILE:
+    return 0u;
+  }
+  return 0u;
+}
+
+static uint64_t cost_block(IrBlock b, uint64_t *max_words, uint64_t locals) {
+  uint64_t total = 0u;
+  for (size_t i = 0; i < b.count; i++)
+    total = gas_add(total, cost_stmt(b.items[i], max_words, locals));
+  return total;
+}
+
+uint64_t evm_gas_bound(const IrProgram *prog, size_t index) {
+  if (prog == NULL || index >= prog->func_count) return 0u;
+  const IrFunc *fn = &prog->funcs[index];
+  uint64_t locals = (uint64_t)fn->local_count;
+  uint64_t max_words = gas_add(locals, 2u);
+  uint64_t total = gas_add((uint64_t)GAS_DISPATCH_HEAD,
+                           gas_mul((uint64_t)GAS_SELECTOR_STEP, (uint64_t)index + 1u));
+  total = gas_add(total, 11u + (uint64_t)GAS_REFUSE_CHECK); /* JUMPDEST POP push CALLDATASIZE LT refuse_if */
+  for (size_t k = 0; k < fn->param_count; k++) {
+    total = gas_add(total, 12u); /* CALLDATALOAD + MSTORE */
+    if (scalar_bits(fn->params[k]) < 256u)
+      total = gas_add(total, 9u + (uint64_t)GAS_REFUSE_CHECK); /* DUP1 push SHR refuse_if */
+  }
+  total = gas_add(total, cost_block(fn->body, &max_words, locals));
+  uint64_t mem_gas = gas_add(gas_mul(3u, max_words), gas_mul(max_words, max_words) / 512u);
+  total = gas_add(total, mem_gas);
+  return gas_add(total, (uint64_t)GAS_REFUSAL_BLOCK);
 }

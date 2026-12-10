@@ -1,0 +1,40 @@
+-- All 8 audited U256 primitive path laws in guest mode (S4 U6, Q-S4-5b, R-2).
+def comm : (a : U256) -> (b : U256) -> (w : U256AddFits a b) -> (v : U256AddFits b a) ->
+  Path U256 (u256Add a b w) (u256Add b a v) :=
+  fun (a : U256) => fun (b : U256) => fun (w : U256AddFits a b) => fun (v : U256AddFits b a) =>
+    u256AddComm a b w v
+
+def assoc : (a : U256) -> (b : U256) -> (c : U256) ->
+  (w1 : U256AddFits a b) -> (w2 : U256AddFits (u256Add a b w1) c) ->
+  (w3 : U256AddFits b c) -> (w4 : U256AddFits a (u256Add b c w3)) ->
+  Path U256 (u256Add (u256Add a b w1) c w2) (u256Add a (u256Add b c w3) w4) :=
+  fun (a : U256) => fun (b : U256) => fun (c : U256) =>
+  fun (w1 : U256AddFits a b) => fun (w2 : U256AddFits (u256Add a b w1) c) =>
+  fun (w3 : U256AddFits b c) => fun (w4 : U256AddFits a (u256Add b c w3)) =>
+    u256AddAssoc a b c w1 w2 w3 w4
+
+def addZero : (a : U256) -> (w : U256AddFits a 0u) -> Path U256 (u256Add a 0u w) a :=
+  fun (a : U256) => fun (w : U256AddFits a 0u) => u256AddZero a w
+
+def cancel : (a : U256) -> (b : U256) -> (e : Path Flag (u256Le a b) flagYes) ->
+  (w : U256AddFits a (u256Sub b a)) -> Path U256 (u256Add a (u256Sub b a) w) b :=
+  fun (a : U256) => fun (b : U256) => fun (e : Path Flag (u256Le a b) flagYes) =>
+  fun (w : U256AddFits a (u256Sub b a)) => u256AddSubCancel a b e w
+
+def minSub : (a : U256) -> (b : U256) -> Path U256 (u256Min a b) (u256Sub a (u256Sub a b)) :=
+  fun (a : U256) => fun (b : U256) => u256MinSub a b
+
+def minComm : (a : U256) -> (b : U256) -> Path U256 (u256Min a b) (u256Min b a) :=
+  fun (a : U256) => fun (b : U256) => u256MinComm a b
+
+def minLeft : (a : U256) -> (b : U256) -> Path Flag (u256Le (u256Min a b) a) flagYes :=
+  fun (a : U256) => fun (b : U256) => u256MinLeft a b
+
+def mulDivMono : (num : U256) -> (k1 : U256) -> (k2 : U256) -> (d : NonZero U256) ->
+  (e : Path Flag (u256Le k1 k2) flagYes) ->
+  (w1 : U256MulFits num k1) -> (w2 : U256MulFits num k2) ->
+  Path Flag (u256Le (u256Div (u256Mul num k1 w1) d) (u256Div (u256Mul num k2 w2) d)) flagYes :=
+  fun (num : U256) => fun (k1 : U256) => fun (k2 : U256) => fun (d : NonZero U256) =>
+  fun (e : Path Flag (u256Le k1 k2) flagYes) =>
+  fun (w1 : U256MulFits num k1) => fun (w2 : U256MulFits num k2) =>
+    u256MulDivMono num k1 k2 d e w1 w2

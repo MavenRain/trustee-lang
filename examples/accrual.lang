@@ -1,0 +1,215 @@
+-- S4 U8: accrual math fixtures and universal Path laws (kit mode for List literals).
+def accClient : Addr := 0x0000000000000000000000000000000000000001
+def accFirm : Addr := 0x0000000000000000000000000000000000000002
+def accToken : Addr := 0x0000000000000000000000000000000000000003
+def accArb : Addr := 0x0000000000000000000000000000000000000004
+def accHash : Bytes32 := 0x0000000000000000000000000000000000000000000000000000000000000000
+
+def engBase : Engagement :=
+  engagement accClient accFirm accToken accArb accHash (window 100 200) (some 100) none
+def winPol : Window := window 0 1000
+
+def rateA : Rate := rate (cons (segment 0 100 1000u 100) nil) (cons (mass 0 7u) nil)
+def polA : Policy := policy rateA winPol (auth push flagNo) (dispute nil)
+def histA : PolicyHistory := cons (policyEntry 0 polA) nil
+
+def earnA50 : Amount := earnedAt histA engBase 50
+def earnA100 : Amount := earnedAt histA engBase 100
+def earnA150 : Amount := earnedAt histA engBase 150
+def earnA200 : Amount := earnedAt histA engBase 200
+
+def histAmend : PolicyHistory := cons (policyEntry 0 polA) (cons (policyEntry 150 polA) nil)
+def earnAmend200 : Amount := earnedAt histAmend engBase 200
+
+def histAmendAtS : PolicyHistory := cons (policyEntry 0 polA) (cons (policyEntry 100 polA) nil)
+def earnAmendAtS200 : Amount := earnedAt histAmendAtS engBase 200
+
+def rateB : Rate := rate (cons (segment 0 50 400u 50) (cons (segment 50 100 600u 50) nil)) nil
+def polB : Policy := policy rateB winPol (auth stream flagNo) (dispute nil)
+def histB : PolicyHistory := cons (policyEntry 0 polB) nil
+
+def earnB125 : Amount := earnedAt histB engBase 125
+def earnB150 : Amount := earnedAt histB engBase 150
+def earnB200 : Amount := earnedAt histB engBase 200
+
+def polPaused : Policy := policy rateA winPol (auth push flagYes) (dispute nil)
+def histPaused : PolicyHistory := cons (policyEntry 0 polPaused) nil
+def earnPaused200 : Amount := earnedAt histPaused engBase 200
+
+def engUnsigned : Engagement :=
+  engagement accClient accFirm accToken accArb accHash (window 100 200) none none
+def earnUnsigned200 : Amount := earnedAt histA engUnsigned 200
+
+def engCancel150 : Engagement :=
+  engagement accClient accFirm accToken accArb accHash (window 100 200) (some 100) (some 150)
+def earnCancel200 : Amount := earnedAt histA engCancel150 200
+
+def engLateCs150 : Engagement :=
+  engagement accClient accFirm accToken accArb accHash (window 100 200) (some 150) none
+def earnLateCs200 : Amount := earnedAt histA engLateCs150 200
+
+def histAB : PolicyHistory := cons (policyEntry 0 polA) (cons (policyEntry 150 polB) nil)
+def rateAt0 : Rate := rateAt histAB 0
+def rateAt150 : Rate := rateAt histAB 150
+def rateAt151 : Rate := rateAt histAB 151
+
+def bookSample : Book := mkBook 600u 200u 0u 0
+def rec200 : Amount := recognized histA engBase bookSample 200
+def unearn200 : Amount := unearned histA engBase bookSample 200
+def wd200 : Amount := withdrawable histA engBase bookSample 200
+def rec150 : Amount := recognized histA engBase bookSample 150
+def unearn150 : Amount := unearned histA engBase bookSample 150
+def wd150 : Amount := withdrawable histA engBase bookSample 150
+
+-- Reading R-U8-1: segment numerator * span overflow refuses with refuseSegment;
+-- cumulative rate sum overflow refuses with refuseOverflow; interval spanG
+-- ignores pre-interval saturation on left-open spans.
+def segOver : Sum Refusal Segment := checkSegment 0 2 u256Max 1
+def rateOver : Sum Refusal Rate := checkRate (cons (segment 0 2 u256Max 1) nil) nil
+def rateSumOver : Sum Refusal Rate := checkRate (cons (segment 50 100 1000u 50) nil) (cons (mass 0 u256Max) nil)
+def ratePostSat : Rate := rate (cons (segment 50 100 1000u 50) nil) (cons (mass 0 u256Max) nil)
+def polPostSat : Policy := policy ratePostSat (window 0 1000) (auth push flagNo) (dispute nil)
+def histPostSat : PolicyHistory := cons (policyEntry 0 polPostSat) nil
+def earnPostSat : Amount := earnedAt histPostSat engLateCs150 200
+
+-- Settle and dispute amount helpers (including large U256 amounts without overflow).
+def dispFirm25 : Amount := disputeFirm 1000u 2500
+def dispClient25 : Amount := disputeClient 1000u 2500
+def dispBigHalf : Amount := disputeFirm 0x8000000000000000000000000000000000000000000000000000000000000000u 5000
+def dispBigFull : Amount := disputeFirm 0x8000000000000000000000000000000000000000000000000000000000000000u 10000
+def dispBigClientFull : Amount := disputeClient 0x8000000000000000000000000000000000000000000000000000000000000000u 10000
+def dispMaxFull : Amount := disputeFirm u256Max 10000
+def dispMaxClientFull : Amount := disputeClient u256Max 10000
+def settlePush : Amount := settleAmount push 600u 507u 200u
+def settlePull : Amount := settleAmount pullI 600u 507u 200u
+def settleStream : Amount := settleAmount stream 600u 507u 200u
+
+-- Universal Path laws (Q-S4-U8-1).
+def cumAdd : (g : Nat -> U256) -> (a : Nat) -> (b : Nat) ->
+  (m : Path Flag (u256Le (g a) (g b)) flagYes) ->
+  (w : U256AddFits (g a) (u256Sub (g b) (g a))) ->
+  Path U256 (u256Add (g a) (u256Sub (g b) (g a)) w) (g b) :=
+  fun (g : Nat -> U256) (a : Nat) (b : Nat)
+      (m : Path Flag (u256Le (g a) (g b)) flagYes)
+      (w : U256AddFits (g a) (u256Sub (g b) (g a))) =>
+    u256AddSubCancel (g a) (g b) m w
+
+def periodAdd : (h : PolicyHistory) -> (e : Engagement) -> (t1 : Nat) -> (t2 : Nat) ->
+  (m : Path Flag (u256Le (earnedAt h e t1) (earnedAt h e t2)) flagYes) ->
+  (w : U256AddFits (earnedAt h e t1) (earnedSpan h e t1 t2)) ->
+  Path Amount (u256Add (earnedAt h e t1) (earnedSpan h e t1 t2) w) (earnedAt h e t2) :=
+  fun (h : PolicyHistory) (e : Engagement) (t1 : Nat) (t2 : Nat)
+      (m : Path Flag (u256Le (earnedAt h e t1) (earnedAt h e t2)) flagYes)
+      (w : U256AddFits (earnedAt h e t1) (earnedSpan h e t1 t2)) =>
+    cumAdd (fun (x : Nat) => earnedAt h e x) t1 t2 m w
+
+def periodAddClosed : Path Amount
+  (u256Add (earnedAt histA engBase 100) (earnedSpan histA engBase 100 150) fits)
+  (earnedAt histA engBase 150) :=
+  periodAdd histA engBase 100 150 refl fits
+
+def segTermMono : (num : U256) -> (k1 : U256) -> (k2 : U256) -> (nz : NonZero U256) ->
+  (e : Path Flag (u256Le k1 k2) flagYes) ->
+  (w1 : U256MulFits num k1) -> (w2 : U256MulFits num k2) ->
+  Path Flag (u256Le (u256Div (u256Mul num k1 w1) nz) (u256Div (u256Mul num k2 w2) nz)) flagYes :=
+  fun (num : U256) (k1 : U256) (k2 : U256) (nz : NonZero U256)
+      (e : Path Flag (u256Le k1 k2) flagYes)
+      (w1 : U256MulFits num k1) (w2 : U256MulFits num k2) =>
+    u256MulDivMono num k1 k2 nz e w1 w2
+
+def accrualEqPull : (r : Rate) -> (w : Window) -> (p : Flag) -> (d : Dispute) ->
+  (e : Engagement) -> (ti : Nat) -> (hi : Nat) -> (t : Nat) ->
+  Path Amount
+    (entryAccrual (policy r w (auth push p) d) e ti hi t)
+    (entryAccrual (policy r w (auth pullI p) d) e ti hi t) :=
+  fun (r : Rate) (w : Window) (p : Flag) (d : Dispute)
+      (e : Engagement) (ti : Nat) (hi : Nat) (t : Nat) => refl
+
+def accrualEqStream : (r : Rate) -> (w : Window) -> (p : Flag) -> (d : Dispute) ->
+  (e : Engagement) -> (ti : Nat) -> (hi : Nat) -> (t : Nat) ->
+  Path Amount
+    (entryAccrual (policy r w (auth push p) d) e ti hi t)
+    (entryAccrual (policy r w (auth stream p) d) e ti hi t) :=
+  fun (r : Rate) (w : Window) (p : Flag) (d : Dispute)
+      (e : Engagement) (ti : Nat) (hi : Nat) (t : Nat) => refl
+
+def settleEqPull : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  Path Amount (settleAmount push f e wd) (settleAmount pullI f e wd) :=
+  fun (f : Amount) (e : Amount) (wd : Amount) => refl
+
+def settleEqStream : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  Path Amount (settleAmount push f e wd) (settleAmount stream f e wd) :=
+  fun (f : Amount) (e : Amount) (wd : Amount) => refl
+
+def recLeFunded : (f : Amount) -> (e : Amount) ->
+  Path Flag (u256Le (u256Min f e) f) flagYes :=
+  fun (f : Amount) (e : Amount) => u256MinLeft f e
+
+def recLeEarned : (f : Amount) -> (e : Amount) ->
+  Path Flag (u256Le (u256Min f e) e) flagYes :=
+  fun (f : Amount) (e : Amount) =>
+    trans Flag (u256Le (u256Min f e) e) (u256Le (u256Min e f) e) flagYes
+      (cong (fun (x : U256) => u256Le x e) (u256MinComm f e))
+      (u256MinLeft e f)
+
+def settleW : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  (m : Path Flag (u256Le wd (u256Min f e)) flagYes) ->
+  (w : U256AddFits wd (u256Sub (u256Min f e) wd)) ->
+  Path Amount (u256Add wd (u256Sub (u256Min f e) wd) w) (u256Min f e) :=
+  fun (f : Amount) (e : Amount) (wd : Amount)
+      (m : Path Flag (u256Le wd (u256Min f e)) flagYes)
+      (w : U256AddFits wd (u256Sub (u256Min f e) wd)) =>
+    u256AddSubCancel wd (u256Min f e) m w
+
+def wdLeFunded : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  (m : Path Flag (u256Le wd (u256Min f e)) flagYes) ->
+  (w : U256AddFits wd (u256Sub (u256Min f e) wd)) ->
+  Path Flag (u256Le (u256Add wd (u256Sub (u256Min f e) wd) w) f) flagYes :=
+  fun (f : Amount) (e : Amount) (wd : Amount)
+      (m : Path Flag (u256Le wd (u256Min f e)) flagYes)
+      (w : U256AddFits wd (u256Sub (u256Min f e) wd)) =>
+    trans Flag
+      (u256Le (u256Add wd (u256Sub (u256Min f e) wd) w) f)
+      (u256Le (u256Min f e) f)
+      flagYes
+      (cong (fun (x : U256) => u256Le x f) (settleW f e wd m w))
+      (recLeFunded f e)
+
+def wdLeEarned : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  (m : Path Flag (u256Le wd (u256Min f e)) flagYes) ->
+  (w : U256AddFits wd (u256Sub (u256Min f e) wd)) ->
+  Path Flag (u256Le (u256Add wd (u256Sub (u256Min f e) wd) w) e) flagYes :=
+  fun (f : Amount) (e : Amount) (wd : Amount)
+      (m : Path Flag (u256Le wd (u256Min f e)) flagYes)
+      (w : U256AddFits wd (u256Sub (u256Min f e) wd)) =>
+    trans Flag
+      (u256Le (u256Add wd (u256Sub (u256Min f e) wd) w) e)
+      (u256Le (u256Min f e) e)
+      flagYes
+      (cong (fun (x : U256) => u256Le x e) (settleW f e wd m w))
+      (recLeEarned f e)
+
+def balanceIsUnearned : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  (m : Path Flag (u256Le wd (u256Min f e)) flagYes) ->
+  (w : U256AddFits wd (u256Sub (u256Min f e) wd)) ->
+  Path Amount (u256Sub f (u256Add wd (u256Sub (u256Min f e) wd) w)) (u256Sub f (u256Min f e)) :=
+  fun (f : Amount) (e : Amount) (wd : Amount)
+      (m : Path Flag (u256Le wd (u256Min f e)) flagYes)
+      (w : U256AddFits wd (u256Sub (u256Min f e) wd)) =>
+    cong (fun (x : U256) => u256Sub f x) (settleW f e wd m w)
+
+def firmLeResidual : (u : Amount) -> (v : Nat) ->
+  Path Flag (u256Le (disputeFirm u v) u) flagYes :=
+  fun (u : Amount) (v : Nat) =>
+    trans Flag
+      (u256Le (u256Min (disputeFirmRaw u v) u) u)
+      (u256Le (u256Min u (disputeFirmRaw u v)) u)
+      flagYes
+      (cong (fun (x : U256) => u256Le x u) (u256MinComm (disputeFirmRaw u v) u))
+      (u256MinLeft u (disputeFirmRaw u v))
+
+def splitSum : (u : Amount) -> (v : Nat) ->
+  (w : U256AddFits (disputeFirm u v) (disputeClient u v)) ->
+  Path Amount (u256Add (disputeFirm u v) (disputeClient u v) w) u :=
+  fun (u : Amount) (v : Nat) (w : U256AddFits (disputeFirm u v) (disputeClient u v)) =>
+    u256AddSubCancel (disputeFirm u v) u (firmLeResidual u v) w

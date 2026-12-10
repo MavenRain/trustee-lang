@@ -21,6 +21,7 @@ typedef enum {
   OP_FLAG,
   OP_U256,
   OP_ADDR,
+  OP_BYTES32,
   OP_UNIT,
   OP_PROD,
   OP_SUM,
@@ -68,6 +69,7 @@ typedef enum {
   OP_U256_MIN,
   OP_TO_U256,
   OP_ADDR_EQ,
+  OP_BYTES32_EQ,
   /* sealed-lang S2 (R14, R20): the base span. */
   OP_NAT_DIV,
   OP_NAT_MOD,
@@ -108,8 +110,43 @@ typedef enum {
   OP_U256_ADD_FITS,     /* U256AddFits a b: a type */
   OP_U256_MUL_FITS,     /* U256MulFits a b: a type */
   OP_U256_ADD_FITS_OF,  /* u256AddFits a b: some fits, or none on overflow */
-  OP_U256_MUL_FITS_OF   /* u256MulFits a b: some fits, or none on overflow */
+  OP_U256_MUL_FITS_OF,  /* u256MulFits a b: some fits, or none on overflow */
+  OP_TIME_OP,           /* S4 U5: accelerated Time domain def residual (inst = TimeOp) */
+  OP_U256_LAW           /* S4 U6: audited U256 primitive path law (inst = U256Law) */
 } Op;
+
+/* The accelerated unary Time operations (S4 U5, Q-S4-5a). */
+typedef enum {
+  TIME_PRED,
+  TIME_IS_ZERO,
+  TIME_OF,
+  TIME_ADD,
+  TIME_SUB,
+  TIME_LE,
+  TIME_LT,
+  TIME_EQ,
+  TIME_MIN,
+  TIME_MAX,
+  TIME_CLAMP,
+  TIME_ADD_CAP,
+  TIME_OP_COUNT
+} TimeOp;
+
+/* Audited U256 primitive path laws (S4 U6, Q-S4-5b, R-2). Closed table. */
+typedef enum {
+  U256_ADD_COMM,
+  U256_ADD_ASSOC,
+  U256_ADD_ZERO,
+  U256_ADD_SUB_CANCEL,
+  U256_MIN_SUB,
+  U256_MIN_COMM,
+  U256_MIN_LEFT,
+  U256_MUL_DIV_MONO,
+  U256_LAW_COUNT
+} U256Law;
+
+#define U256_LAW_TOTAL 8u
+typedef char u256_law_count_pin[((uint32_t)U256_LAW_COUNT == U256_LAW_TOTAL) ? 1 : -1];
 
 /* The instance of pure, map, bind and filter (formers F5 and F8). */
 typedef enum {
@@ -159,6 +196,7 @@ struct Core {
 
 typedef enum {
   VAL_NAT,
+  VAL_TIME, /* nat is the 64-bit unsigned Time word (S4 U5) */
   VAL_WORD, /* nat is WORD_U256 or WORD_ADDR */
   VAL_UNIV,
   VAL_LAM,
@@ -224,7 +262,8 @@ typedef enum {
   CLOS_SYS_UNGLUE,     /* PLAM: j |-> unglue (b j) at the Glue type G; args: b, G */
   CLOS_GLUE_HFILL,     /* PLAM: j |-> witness e (hfill T psi u u0 j); args: pack T e, psi, u, u0 */
   CLOS_SYS_RESTRICT,   /* PLAM: j |-> b j restricted to the Glue key K; args: b, K */
-  CLOS_EQUIV_LINE      /* PLAM: j |-> Equiv T (b (~j)) (hcomp in U); args: b, T */
+  CLOS_EQUIV_LINE,     /* PLAM: j |-> Equiv T (b (~j)) (hcomp in U); args: b, T */
+  CLOS_TIME_DEF        /* LAM: accelerated Time def (S4 U5); inst = TimeOp, field = def index */
 } ClosTag;
 
 typedef struct Value Value;
@@ -325,10 +364,14 @@ typedef struct {
   Origin origin;
   const Core *body;
   const Value *type;
-  const Value *value; /* computed when first used */
+  const Value *value;       /* computed when first used (normal mode) */
+  const Value *lower_value; /* computed when first used (lower_time mode) */
   /* A law-only def (S5, rule O7): a `law def` of the domain, or a guest def
      that uses one outside a Trunc1 argument. */
   int law_only;
+  /* 1 when the definition's type or body constructs or transitively uses
+     Env.makeEnv (D-9 history List Env provenance check). */
+  int env_forge;
   /* Program definitions whose value was forced during the check of this
      definition (S3 U8), newest first, with no repeats and no self. */
   const UnfoldRec *unfolds;
@@ -359,6 +402,14 @@ typedef struct {
      them to get A, phi and sys at an end. */
   const struct GlueRec *glue_recs;
   int unfold_on; /* 1 inside the check_program loop (S3 U8) */
+  /* S4 U5: accelerated unary Time family and its 11 domain defs. */
+  int accel_off;  /* 1 disables Time word and op acceleration */
+  int lower_time; /* 1 leaves OP_TIME_OP residuals on neutral args */
+  int has_time;   /* 1 once domain family Time is registered */
+  uint32_t time_family;
+  uint32_t time_zero;
+  uint32_t time_succ;
+  uint32_t time_defs[TIME_OP_COUNT];
 } Machine;
 
 /* One Glue that a true key reduced. OUT is the result, a fresh copy of the
@@ -372,6 +423,9 @@ typedef struct GlueRec {
 /* Each function returns NULL (or 0) after a diagnostic. A NULL input gives a
    NULL result, so a caller can test once at the end. */
 const Value *val_nat(Machine *m, uint64_t n);
+const Value *val_time(Machine *m, uint64_t n);
+int time_op_by_name(const char *name, TimeOp *out);
+uint32_t time_op_arity(TimeOp op);
 const Value *val_word(Machine *m, uint64_t sort, const U256 *word);
 const Value *val_var(Machine *m, uint32_t level);
 /* The interval variable at LEVEL. */

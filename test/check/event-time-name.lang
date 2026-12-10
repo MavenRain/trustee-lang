@@ -1,0 +1,2 @@
+-- REFUSE_TIME: event name cannot be a reserved time word.
+event block (x : Nat)

@@ -1,0 +1,13 @@
+-- S4 U2: guest contract with Bytes32, Refusal, exhaustive elim and Sum entry.
+state State := makeState (scopeHash : Bytes32) (count : Nat)
+def init : State := makeState 0x0000000000000000000000000000000000000000000000000000000000000000 0
+def setScope : (env : Env) -> (s : State) -> (h : Bytes32) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (h : Bytes32) =>
+    flagIf (bytes32Eq h (scopeHash s)) (inl refuseWindow) (inr (pair (makeState h 1) nil))
+def getScope : (env : Env) -> (s : State) -> Bytes32 := fun (env : Env) (s : State) => scopeHash s
+def refusedCall : Sum Refusal (Prod State (List Out)) :=
+  setScope (makeEnv 10 0x00000000000000000000000000000000000000aa) init 0x0000000000000000000000000000000000000000000000000000000000000000
+def refusalCode : Refusal -> Nat := fun (r : Refusal) =>
+  elim (fun (_ : Refusal) => Nat) 16 17 18 19 20 21 22 23 24 25 r
+def codeWindow : Nat := refusalCode refuseWindow
+def sameDigest : Flag := bytes32Eq 0x0000000000000000000000000000000000000000000000000000000000000001 0x0000000000000000000000000000000000000000000000000000000000000001

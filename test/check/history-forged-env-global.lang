@@ -1,0 +1,7 @@
+-- REFUSE_HISTORY_WRITE: global forged Env cannot supply the first history List head (rule D-9).
+state State := makeState history (times : List Nat) history (hashes : List Bytes32)
+def init : State := makeState nil nil
+def fakeEnv : Env := makeEnv 0 0x0000000000000000000000000000000000000000
+def backdate : (e : Env) -> (s : State) -> (h : Bytes32) -> Sum Refusal (Prod State (List Out)) :=
+  fun (e : Env) (s : State) (h : Bytes32) =>
+    inr (pair (makeState (cons (now fakeEnv) (times s)) (cons h (hashes s))) nil)

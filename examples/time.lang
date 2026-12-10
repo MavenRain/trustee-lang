@@ -1,0 +1,42 @@
+-- S4 U5: guest unary Time family with O(1) evaluation and universal Path proofs.
+def ts : Time := timeOf 1700000000
+def tsPlus : Time := timeAdd ts (timeOf 3600)
+def tsSub : Time := timeSub ts (timeOf 1000)
+def tsClampLo : Time := timeClamp (timeOf 1700000000) (timeOf 1700003600) (timeOf 1699999000)
+def tsClampMid : Time := timeClamp (timeOf 1700000000) (timeOf 1700003600) (timeOf 1700001800)
+def tsClampHi : Time := timeClamp (timeOf 1700000000) (timeOf 1700003600) (timeOf 1700009999)
+def tsLe : Flag := timeLe ts tsPlus
+def tsLt : Flag := timeLt ts tsPlus
+def tsEq : Flag := timeEq ts (timeSub tsPlus (timeOf 3600))
+def tsMin : Time := timeMin (timeOf 1700003600) ts
+def tsMax : Time := timeMax ts (timeOf 1700003600)
+def tsPred : Time := timePred ts
+def tsIsZero0 : Flag := timeIsZero tzero
+def tsIsZero1 : Flag := timeIsZero ts
+def tsSuccSat : Time := timeSuccSat (timeOf 18446744073709551615)
+def tsAddSat : Time := timeAddSat (timeOf 18446744073709551610) (timeOf 100)
+def tsLtMax : Flag := timeLt (timeOf 18446744073709551615) (timeOf 18446744073709551615)
+def tsPredSuccMax : Time := timePred (tsucc (timeOf 18446744073709551615))
+def tsLeSuccMax : Flag := timeLe (tsucc (timeOf 18446744073709551615)) (timeOf 18446744073709551615)
+
+def addEntry : Time -> Time -> Time := fun (a : Time) (b : Time) => timeAdd a b
+def subEntry : Time -> Time -> Time := fun (a : Time) (b : Time) => timeSub a b
+def clampEntry : Time -> Time -> Time -> Time := fun (lo : Time) (hi : Time) (t : Time) => timeClamp lo hi t
+def leEntry : Time -> Time -> Flag := fun (a : Time) (b : Time) => timeLe a b
+
+-- Universal Path laws over unary Time (checked by fold/elim).
+def timeAddZeroR : (t : Time) -> Path Time (timeAdd t tzero) t :=
+  fun (t : Time) => fun (i : I) => t
+
+def timeAddZeroL : (t : Time) -> Path Time (timeAdd tzero t) t :=
+  fun (t : Time) =>
+    elim (fun (u : Time) => Path Time (timeAdd tzero u) u)
+         (fun (i : I) => tzero)
+         (fun (k : Time) (ih : Path Time (timeAdd tzero k) k) => fun (i : I) => tsucc (ih @ i))
+         t
+
+def timePredSucc : (t : Time) -> Path Time (timePred (tsucc t)) t :=
+  fun (t : Time) => fun (i : I) => t
+
+def timeSubZeroR : (t : Time) -> Path Time (timeSub t tzero) t :=
+  fun (t : Time) => fun (i : I) => t

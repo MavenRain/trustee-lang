@@ -1,0 +1,6 @@
+-- REFUSE_LOWER: init List longer than LIST_MAX (64) is refused at lowering.
+state State := makeState (xs : List U256)
+def eight : List U256 -> List U256 := fun (r : List U256) =>
+  cons 1u (cons 1u (cons 1u (cons 1u (cons 1u (cons 1u (cons 1u (cons 1u r)))))))
+def init : State := makeState (cons 1u (eight (eight (eight (eight (eight (eight (eight (eight nil)))))))))
+def read : Env -> State -> U256 := fun (env : Env) (s : State) => fold (fun (x : U256) (acc : U256) => acc) 0u (xs s)

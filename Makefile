@@ -10,6 +10,8 @@ TOOL = test/asmtool.c $(TARGET)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c,$(FRONT))
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c,$(FRONT))
 RUN_TOOL = test/runtool.c $(FRONT)
+TIME_TOOL = test/timetool.c $(FRONT)
+LAW_TOOL = test/lawtool.c $(filter-out src/front/front.c,$(FRONT))
 SLOT_TOOL = test/slottool.c src/keccak.c
 BUILD_TOOL = test/buildtool.c $(TARGET)
 LOWER_TOOL = test/lowertool.c $(FRONT) $(TARGET)
@@ -21,14 +23,14 @@ DB_TOOL = test/dbtool.c $(DB_SRC) $(FRONT)
 # The checker hash of S3 U4 (design D-8): build/checkerhashtool writes
 # build/checker_hash.h from the files of CHECKER_FILES.
 CHECKER_TOOL = src/db/checkerhashtool.c src/db/fr.c src/db/poseidon2.c
-CHECKER_FILES = $(wildcard src/front/*.c src/front/*.h) src/db/tree.c
+CHECKER_FILES = $(wildcard src/front/*.c src/front/*.h) src/db/tree.c domain/domain.lang src/ir.h
 HEADERS = $(wildcard src/*.h src/front/*.h src/db/*.h)
 # The SQLite amalgamation probe of slice S1. PIN gives the SQLite version.
 SQLITE_FLAGS = -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0 -DSQLITE_DEFAULT_MEMSTATUS=0 -DSQLITE_DISABLE_INTRINSIC
 
 .PHONY: build check check-clang clean probe-sqlite
 
-build: build/langc build/asmtool build/fronttool build/runtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool build/pathtool build/dbtool
+build: build/langc build/asmtool build/fronttool build/runtool build/timetool build/lawtool build/slottool build/buildtool build/evmscantool build/lowertool build/evmtool build/emittool build/pathtool build/dbtool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
@@ -59,6 +61,13 @@ build/pathtool: $(PATH_TOOL) $(HEADERS)
 build/runtool: $(RUN_TOOL) $(HEADERS) build/domain.c
 	$(TCC) $(CFLAGS) -o build/runtool $(RUN_TOOL) build/domain.c
 
+build/timetool: $(TIME_TOOL) $(HEADERS) build/domain.c
+	$(TCC) $(CFLAGS) -o build/timetool $(TIME_TOOL) build/domain.c
+
+build/lawtool: $(LAW_TOOL) $(HEADERS)
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/lawtool $(LAW_TOOL)
+
 build/slottool: $(SLOT_TOOL) $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/slottool $(SLOT_TOOL)
@@ -66,6 +75,10 @@ build/slottool: $(SLOT_TOOL) $(HEADERS)
 build/buildtool: $(BUILD_TOOL) $(HEADERS)
 	mkdir -p build
 	$(TCC) $(CFLAGS) -o build/buildtool $(BUILD_TOOL)
+
+build/evmscantool: test/evmscantool.c
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/evmscantool test/evmscantool.c
 
 build/lowertool: $(LOWER_TOOL) src/lower.c $(HEADERS) build/domain.c
 	$(TCC) $(CFLAGS) -o build/lowertool $(LOWER_TOOL) build/domain.c
@@ -106,6 +119,8 @@ check-clang: build/domain.c build/checker_hash.h
 	$(CC) $(CLANG_FLAGS) $(FRONT_TOOL)
 	$(CC) $(CLANG_FLAGS) $(PATH_TOOL)
 	$(CC) $(CLANG_FLAGS) $(RUN_TOOL) build/domain.c
+	$(CC) $(CLANG_FLAGS) $(TIME_TOOL) build/domain.c
+	$(CC) $(CLANG_FLAGS) $(LAW_TOOL)
 	$(CC) $(CLANG_FLAGS) $(SLOT_TOOL)
 	$(CC) $(CLANG_FLAGS) $(BUILD_TOOL)
 	$(CC) $(CLANG_FLAGS) $(LOWER_TOOL) build/domain.c
@@ -114,8 +129,9 @@ check-clang: build/domain.c build/checker_hash.h
 	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite probe/sqlite-probe.c
 	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite -Ibuild $(DB_TOOL) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(CHECKER_TOOL)
+	$(CC) $(CLANG_FLAGS) test/evmscantool.c
 
-check: build/langc build/asmtool build/fronttool build/runtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool build/pathtool build/probe/sqlite-probe check-clang build/dbtool
+check: build/langc build/asmtool build/fronttool build/runtool build/timetool build/lawtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool build/pathtool build/probe/sqlite-probe check-clang build/dbtool build/evmscantool
 	sh test/gate.sh
 	sh test/run.sh
 	sh test/asm.sh
@@ -132,6 +148,8 @@ check: build/langc build/asmtool build/fronttool build/runtool build/slottool bu
 	build/emittool
 	build/evmtool
 	build/pathtool
+	build/timetool
+	build/lawtool
 
 clean:
 	rm -rf build

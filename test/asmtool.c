@@ -72,11 +72,25 @@ static void return_word(Asm *a, uint64_t value) {
   asm_op(a, EVM_OP_RETURN);
 }
 
+/* Returns two 32-byte words (64 bytes): FIRST at 0x00, SECOND at 0x20. */
+static void return_two_words(Asm *a, uint64_t first, uint64_t second) {
+  asm_push(a, first);
+  asm_op(a, EVM_OP_PUSH0);
+  asm_op(a, EVM_OP_MSTORE);
+  asm_push(a, second);
+  asm_push(a, 0x20);
+  asm_op(a, EVM_OP_MSTORE);
+  asm_push(a, 64);
+  asm_op(a, EVM_OP_PUSH0);
+  asm_op(a, EVM_OP_RETURN);
+}
+
 /* The mock ERC-20 token of slice K4d (C-K4d-3) for the CALL tests: the
    runtime of transfer(address,uint256) (from is the caller) and
    transferFrom(address,address,uint256). Slot 0 is the mode: 0 moves and
    returns the word 1, 1 returns the word 0 with no move, 2 moves and returns
-   empty data, any other mode reverts. The balance of an address is at the
+   empty data, 4 moves and returns 64 bytes (word 1 then word 0), any other
+   mode reverts. The balance of an address is at the
    slot equal to the address word. A move has no balance check and no
    allowance check (wrapping SUB, then ADD: a move to the sender keeps the
    balance) and makes one LOG3 Transfer(from, to) with the amount as data.
@@ -89,6 +103,7 @@ static int mock(Asm *a, FILE *err) {
   Label transfer = asm_label(a);
   Label from = asm_label(a);
   Label move = asm_label(a);
+  Label wide = asm_label(a);
   Label stop = asm_label(a);
   Label no = asm_label(a);
   Label revert = asm_label(a);
@@ -120,8 +135,12 @@ static int mock(Asm *a, FILE *err) {
   asm_op(a, EVM_OP_PUSH0);
   asm_op(a, EVM_OP_SLOAD);
   asm_op(a, EVM_OP_DUP1);
-  asm_push(a, 2);
-  asm_op(a, EVM_OP_LT); /* 2 < mode */
+  asm_push(a, 4);
+  asm_op(a, EVM_OP_LT); /* 4 < mode */
+  asm_jump_if(a, revert);
+  asm_op(a, EVM_OP_DUP1);
+  asm_push(a, 3);
+  asm_op(a, EVM_OP_EQ);
   asm_jump_if(a, revert);
   asm_op(a, EVM_OP_DUP1);
   asm_push(a, 1);
@@ -145,10 +164,16 @@ static int mock(Asm *a, FILE *err) {
   asm_push(a, 32);
   asm_op(a, EVM_OP_PUSH0);
   asm_op(a, EVM_OP_LOG3);
+  asm_op(a, EVM_OP_DUP1);
   asm_push(a, 2);
   asm_op(a, EVM_OP_EQ);
   asm_jump_if(a, stop);
+  asm_push(a, 4);
+  asm_op(a, EVM_OP_EQ);
+  asm_jump_if(a, wide);
   return_word(a, 1);
+  asm_jumpdest(a, wide);
+  return_two_words(a, 1, 0);
   asm_jumpdest(a, stop);
   asm_op(a, EVM_OP_STOP);
   asm_jumpdest(a, no);
@@ -187,19 +212,15 @@ static int check_refusals(FILE *quiet) {
   return 0;
 }
 
-/* One row with each scalar type, then the Trap() selector of C-K4-9 (a
-   name with no parameters). */
+/* One row with each scalar type (C-K4-9). */
 static int abi(FILE *out, FILE *err) {
   static const IrScalar params[] = {IR_SCALAR_NAT, IR_SCALAR_FLAG, IR_SCALAR_U256, IR_SCALAR_ADDR};
   IrFunc fn;
-  IrFunc trap;
   memset(&fn, 0, sizeof fn);
-  memset(&trap, 0, sizeof trap);
   fn.name = "addPrice";
   fn.params = params;
   fn.param_count = 4;
-  trap.name = "Trap";
-  return target_abi_line(&fn, out, err) && target_abi_line(&trap, out, err);
+  return target_abi_line(&fn, out, err);
 }
 
 static int checks(const Asm *runtime) {

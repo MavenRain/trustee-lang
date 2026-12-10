@@ -1,0 +1,26 @@
+-- S4 U5: Time entry arguments, results, state storage, and O(1) lowered ops on EVM.
+state State := makeState (cur : Time)
+def init : State := makeState (timeOf 1700000000)
+
+def readCur : Env -> State -> Time := fun (env : Env) (s : State) => cur s
+def vZero : Env -> State -> Time := fun (env : Env) (s : State) => tzero
+def vSucc : Env -> State -> Time -> Time := fun (env : Env) (s : State) (t : Time) => timeSuccSat t
+def vPred : Env -> State -> Time -> Time := fun (env : Env) (s : State) (t : Time) => timePred t
+def vIsZero : Env -> State -> Time -> Flag := fun (env : Env) (s : State) (t : Time) => timeIsZero t
+def vNow : Env -> State -> Time := fun (env : Env) (s : State) => timeOf (now env)
+def vAdd : Env -> State -> Time -> Time -> Time := fun (env : Env) (s : State) (a : Time) (b : Time) => timeAddSat a b
+def vSub : Env -> State -> Time -> Time -> Time := fun (env : Env) (s : State) (a : Time) (b : Time) => timeSub a b
+def vLe : Env -> State -> Time -> Time -> Flag := fun (env : Env) (s : State) (a : Time) (b : Time) => timeLe a b
+def vLt : Env -> State -> Time -> Time -> Flag := fun (env : Env) (s : State) (a : Time) (b : Time) => timeLt a b
+def vLtSucc : Env -> State -> Time -> Time -> Flag := fun (env : Env) (s : State) (a : Time) (b : Time) => timeLe (tsucc a) b
+def vEq : Env -> State -> Time -> Time -> Flag := fun (env : Env) (s : State) (a : Time) (b : Time) => timeEq a b
+def vMin : Env -> State -> Time -> Time -> Time := fun (env : Env) (s : State) (a : Time) (b : Time) => timeMin a b
+def vMax : Env -> State -> Time -> Time -> Time := fun (env : Env) (s : State) (a : Time) (b : Time) => timeMax a b
+def vClamp : Env -> State -> Time -> Time -> Time -> Time :=
+  fun (env : Env) (s : State) (lo : Time) (hi : Time) (t : Time) => timeClamp lo hi t
+
+def advance : Env -> State -> Time -> Option (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (target : Time) =>
+    flagIf (timeLe (cur s) target)
+      (some (pair (makeState (timeClamp (cur s) (timeAdd (cur s) (timeOf 3600)) target)) nil))
+      none

@@ -1,0 +1,2 @@
+-- REFUSE_KIT: guest event field type cannot use VIS_INTERNAL Fin.
+event Leak (x : (fun (_ : Fin 1) => Nat) 0)

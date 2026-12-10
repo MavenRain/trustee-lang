@@ -1,0 +1,4 @@
+-- REFUSE_HISTORY_WRITE: guest-mode two-state mixer desyncs parallel history Lists.
+state State := makeState history (times : List Nat) history (hashes : List Bytes32)
+def init : State := makeState nil nil
+def mix : State -> State -> State := fun (s0 : State) (s1 : State) => makeState (times s0) (hashes s1)

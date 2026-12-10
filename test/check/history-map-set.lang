@@ -1,0 +1,5 @@
+-- REFUSE_HISTORY_WRITE: overwriting a history Map entry with a constant.
+state State := makeState history (books : Map Nat Nat)
+
+def overwrite : State -> Nat -> State := fun (s : State) (k : Nat) =>
+  makeState (mapSet (books s) k 5)

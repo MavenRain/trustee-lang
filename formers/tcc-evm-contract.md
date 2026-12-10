@@ -18,7 +18,7 @@ program without `state` and `init` refuses in `langc build` with
 | ID | Former | Front end (`check`/`eval`/`run`) | EVM build (`langc build`) | Evidence |
 |---|---|---|---|---|
 | F1 | Product | DONE | PARTIAL: `Prod State (List Out)` lowers as an entry return; a `Prod` state field refuses (`REFUSE_LOWER`) | `examples/formers.lang`, `examples/contract.lang`, `test/lower/prod.lang` |
-| F2 | Coproduct | DONE | PARTIAL: normalizes at compile time; no run-time `Sum` ABI form yet (S4 adds ERC-20 `Sum` and typed refusal) | `examples/formers.lang`, `examples/laws.lang` |
+| F2 | Coproduct | DONE | PARTIAL: normalizes at compile time; `Sum Refusal (Prod State (List Out))` entry returns lower to `Refusal(uint256)` (`0xf9f116ec`) in S4, and failed `Out` `pay`/`pull` calls refuse with boundary code `TOKEN_CALL` (4) | `examples/formers.lang`, `examples/laws.lang`, `examples/refusal.lang`, `test/sum-call.lang` |
 | F3 | Option | DONE | PARTIAL: `Option (Prod State (List Out))` lowers as entry ok or revert; an `Option` state field refuses (`REFUSE_LOWER`) | `examples/formers.lang`, `examples/contract.lang`, `test/lower/option.lang` |
 | F4 | List | DONE | PARTIAL: a `List T` state field of a word type lowers to length + `keccak256(slot)` slots; writes allow only a `cons` chain over the old field or `nil`; nested or non-word `List` refuses (`REFUSE_LOWER`) | `examples/lists.lang`, `examples/storage.lang`, `test/lower/list-write.lang`, `test/lower/nested.lang`, `test/lower/records.lang` |
 | F5 | Monad (`pure`, `map`, `bind`) | DONE over `Option`, `Sum E`, `List` | PARTIAL: normalizes at compile time or lowers through first-order word and `Option` code | `examples/monad.lang`, `examples/laws.lang` |

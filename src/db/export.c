@@ -306,7 +306,7 @@ static int ex_read_payload(ExReader *r, ExNode *n, ExTag tag) {
       return ex_read_be64(r, &n->num);
     case EX_TAG_WORD:
       if (!ex_read_byte(r, &sort)) return 0;
-      if (sort != 0x01u && sort != 0x02u) {
+      if (sort != 0x01u && sort != 0x02u && sort != 0x03u) {
         r->ok = 0;
         return 0;
       }
@@ -1080,6 +1080,14 @@ static void ex_word(ExPrinter *p, const ExNode *n) {
     }
     ex_put(p->out, "0x");
     for (i = 12u; i < EX_HASH_BYTES; i++) {
+      ex_putc(p->out, EX_HEX[n->hash[i] >> 4]);
+      ex_putc(p->out, EX_HEX[n->hash[i] & 0x0fu]);
+    }
+    return;
+  }
+  if (n->sub == 0x03u) {
+    ex_put(p->out, "0x");
+    for (i = 0u; i < EX_HASH_BYTES; i++) {
       ex_putc(p->out, EX_HEX[n->hash[i] >> 4]);
       ex_putc(p->out, EX_HEX[n->hash[i] & 0x0fu]);
     }

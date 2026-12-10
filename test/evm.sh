@@ -58,7 +58,9 @@ chain() {
     _value=$(awk -v k="$_k" '$1 == k { print $4 }' "$tmp/run")
     case $(awk -v k="$_k" '$1 == k { print $3 }' "$tmp/run") in
       ok) _want=ok ;;
-      revert) _want=revert ;;
+      revert) _want='refuse 6' ;;
+      full) _want='refuse 5' ;;
+      inl) _want="refuse $(refusal_code "$_value")" ;;
       =) _want="out $(word "$_value")" ;;
       *) _want=unknown ;;
     esac
@@ -69,6 +71,7 @@ chain() {
       fail=$((fail + 1))
       return
     fi
+    check_gas "evm $_script:$_k" "$_prog" "$_name"
     case $result in
       "out "*) _hex=${result#out }
         [ ${#_hex} -eq 64 ] && result="out $(hexnorm "$_hex")" ;;
@@ -130,6 +133,12 @@ chain test/same-state.lang test/same-state.script
 # test/fits-evm.lang: each fits test (addFits, mulFits, u256AddFits,
 # u256MulFits) and nonZero on the chain, with `some` and with `none` (S2 U4).
 chain test/fits-evm.lang test/fits-evm.script
+# test/time-evm.lang: unary Time ops lowered in O(1) as uint64 words (S4 U5).
+chain test/time-evm.lang test/time-evm.script
+# examples/refusal.lang: guest Sum Refusal entry (refuseWindow = 18, S4 U10).
+chain examples/refusal.lang test/run/refusal.script
+# test/list-full.lang: LIST_MAX = 64 boundary, LIST_FULL (refuse 5), full fold gas (S4 U12).
+chain test/list-full.lang test/list-full.script
 
 rm -rf "$tmp"
 echo "evm steps: $steps checked"

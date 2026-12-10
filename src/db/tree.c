@@ -153,6 +153,7 @@ static TreeOpKind tree_op_kind(Op op) {
     case OP_FLAG:
     case OP_U256:
     case OP_ADDR:
+    case OP_BYTES32:
     case OP_UNIT:
     case OP_PROD:
     case OP_SUM:
@@ -192,6 +193,7 @@ static TreeOpKind tree_op_kind(Op op) {
     case OP_U256_MIN:
     case OP_TO_U256:
     case OP_ADDR_EQ:
+    case OP_BYTES32_EQ:
     case OP_NAT_DIV:
     case OP_NAT_MOD:
     case OP_FM_LEN:
@@ -223,6 +225,8 @@ static TreeOpKind tree_op_kind(Op op) {
     case OP_U256_MUL_FITS:
     case OP_U256_ADD_FITS_OF:
     case OP_U256_MUL_FITS_OF:
+    case OP_TIME_OP:
+    case OP_U256_LAW:
       return TREE_OP_PLAIN;
   }
   return TREE_OP_PLAIN;
@@ -277,6 +281,7 @@ static void tree_op(TreeBuf *buf, const TreeRefs *refs, const Core *c) {
       /* OP_FOLD_NAT and OP_FOLD_LIST share "fold" in OP_NAMES; use distinct names. */
       if (c->op == OP_FOLD_NAT) tree_text(buf, "foldNat");
       else if (c->op == OP_FOLD_LIST) tree_text(buf, "foldList");
+      else if (c->op == OP_TIME_OP || c->op == OP_U256_LAW) tree_text(buf, op_name(refs->m, c->op, c->inst, 0));
       else tree_text(buf, op_name(refs->m, c->op, 0, 0));
       break;
     case TREE_OP_ELIM:
@@ -299,7 +304,7 @@ static void tree_pair(TreeBuf *buf, const TreeRefs *refs, unsigned tag, const Co
   tree_encode(buf, refs, c->b);
 }
 
-/* Sort byte (0x01 U256, 0x02 Addr), then 32 bytes big-endian (limb[3] first). */
+/* Sort byte (0x01 U256, 0x02 Addr, 0x03 Bytes32), then 32 bytes big-endian (limb[3] first). */
 static void tree_word(TreeBuf *buf, const Core *c) {
   if (c->word == NULL) {
     buf->failed = 1;
@@ -309,6 +314,8 @@ static void tree_word(TreeBuf *buf, const Core *c) {
     tree_byte(buf, 0x01);
   } else if (c->nat == (uint64_t)WORD_ADDR) {
     tree_byte(buf, 0x02);
+  } else if (c->nat == (uint64_t)WORD_BYTES32) {
+    tree_byte(buf, 0x03);
   } else {
     buf->failed = 1;
     return;
@@ -520,7 +527,7 @@ static int tm_node(TreeMap *tm, int allow_none) {
       ok = tm_skip(tm, 8u);
       break;
     case TREE_TAG_WORD:
-      ok = tm_byte(tm, &sub) && (sub == 0x01u || sub == 0x02u) && tm_skip(tm, TREE_HASH_BYTES);
+      ok = tm_byte(tm, &sub) && (sub == 0x01u || sub == 0x02u || sub == 0x03u) && tm_skip(tm, TREE_HASH_BYTES);
       break;
     case TREE_TAG_LAM:
       ok = tm_node(tm, 1) && tm_node(tm, 0);

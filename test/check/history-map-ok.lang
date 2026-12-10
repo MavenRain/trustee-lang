@@ -1,0 +1,15 @@
+-- S4 U9: history Map Nat Nat and Map Nat U256 per-key increments and pass-through.
+state State := makeState history (counts : Map Nat Nat) history (funded : Map Nat U256)
+
+def init : State := makeState mapEmpty mapEmpty
+
+def bump : State -> Nat -> Nat -> U256 -> Option State :=
+  fun (s : State) (k : Nat) (dn : Nat) (du : U256) =>
+    bind (addFits (mapGet (counts s) k) dn) (fun (wn : AddFits (mapGet (counts s) k) dn) =>
+      bind (u256AddFits (mapGet (funded s) k) du) (fun (wu : U256AddFits (mapGet (funded s) k) du) =>
+        some (makeState
+          (mapSet (counts s) k (natAdd (mapGet (counts s) k) dn wn))
+          (mapSet (funded s) k (u256Add (mapGet (funded s) k) du wu)))))
+
+def keep : State -> State := fun (s : State) =>
+  makeState (counts s) (funded s)

@@ -1,0 +1,2 @@
+-- REFUSE_CELL: guest filter on List cannot filter a non-word List.
+def bad : PolicyHistory -> PolicyHistory := fun (h : PolicyHistory) => filter (fun (_ : PolicyEntry) => flagYes) h

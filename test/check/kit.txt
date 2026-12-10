@@ -113,3 +113,4 @@ trap-u256-add-over.lang
 trap-u256-mul-over.lang
 trap-u256-open-operand.lang
 partial-zero-u256.lang
+history-list-nonword.lang

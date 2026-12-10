@@ -1,0 +1,6 @@
+-- REFUSE_LOWER (S4 U5): run-time fold on Time is not lowered (no loops).
+state State := makeState (cur : Time)
+def init : State := makeState tzero
+
+def badFold : (env : Env) -> (s : State) -> (t : Time) -> Time :=
+  fun (env : Env) (s : State) (t : Time) => fold tzero (fun (r : Time) => tsucc r) t

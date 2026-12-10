@@ -1,0 +1,2 @@
+-- REFUSE_STATE: a history List element must be a word type.
+state State := makeState history (items : List (Option Nat))

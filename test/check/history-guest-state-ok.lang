@@ -1,0 +1,33 @@
+-- S4 U9: guest Map-per-field and parallel history Lists contract state.
+state State := makeState
+  (nextId : Nat)
+  (clientOf : Map Nat Addr)
+  (firmOf : Map Nat Addr)
+  history (funded : Map Nat U256)
+  history (withdrawn : Map Nat U256)
+  history (policyTimes : List Nat)
+  history (policyHashes : List Bytes32)
+
+def init : State := makeState 0 mapEmpty mapEmpty mapEmpty mapEmpty nil nil
+
+def fund : (e : Env) -> (s : State) -> (id : Nat) -> (amt : U256) -> Sum Refusal (Prod State (List Out)) :=
+  fun (e : Env) (s : State) (id : Nat) (amt : U256) =>
+    option
+      (inl refuseOverflow)
+      (fun (w : U256AddFits (mapGet (funded s) id) amt) =>
+        inr (pair
+          (makeState (nextId s) (clientOf s) (firmOf s)
+            (mapSet (funded s) id (u256Add (mapGet (funded s) id) amt w))
+            (withdrawn s)
+            (policyTimes s)
+            (policyHashes s))
+          nil))
+      (u256AddFits (mapGet (funded s) id) amt)
+
+def recordPolicy : (e : Env) -> (s : State) -> (h : Bytes32) -> Sum Refusal (Prod State (List Out)) :=
+  fun (e : Env) (s : State) (h : Bytes32) =>
+    inr (pair
+      (makeState (nextId s) (clientOf s) (firmOf s) (funded s) (withdrawn s)
+        (cons (now e) (policyTimes s))
+        (cons h (policyHashes s)))
+      nil)

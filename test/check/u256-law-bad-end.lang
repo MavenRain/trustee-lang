@@ -1,0 +1,2 @@
+-- Negative test: wrong RHS endpoint for u256AddComm (TYPE_MISMATCH).
+def bad : Path U256 (u256Add 2u 3u fits) 6u := u256AddComm 2u 3u fits fits

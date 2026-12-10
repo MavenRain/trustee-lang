@@ -1,0 +1,2 @@
+-- REFUSE_CELL: guest map on List cannot produce a non-word List.
+def bad : Nat := fold (fun (p : Prod Nat Nat) (acc : Nat) => first p) 0 (map (fun (n : Nat) => pair n n) (cons 7 nil))

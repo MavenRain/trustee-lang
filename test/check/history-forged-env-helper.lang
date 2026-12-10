@@ -1,0 +1,8 @@
+-- REFUSE_HISTORY_WRITE: helper returning forged Env cannot bypass D-9 provenance.
+state State := makeState history (times : List Nat) history (hashes : List Bytes32)
+def init : State := makeState nil nil
+def mkFake : Nat -> Env := fun (n : Nat) => makeEnv n 0x0000000000000000000000000000000000000000
+def pushAt : Env -> State -> Bytes32 -> State :=
+  fun (e : Env) (s : State) (h : Bytes32) => makeState (cons (now e) (times s)) (cons h (hashes s))
+def backdate : (e : Env) -> (s : State) -> (h : Bytes32) -> Sum Refusal (Prod State (List Out)) :=
+  fun (e : Env) (s : State) (h : Bytes32) => inr (pair (pushAt (mkFake 0) s h) nil)

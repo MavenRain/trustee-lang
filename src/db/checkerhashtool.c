@@ -20,7 +20,8 @@
 #define CHECKER_PATH_BYTES 1024u
 #define CHECKER_SIZE_BYTES 8u
 
-/* Each .c and .h file of src/front/ in byte order, then src/db/tree.c. */
+/* Each .c and .h file of src/front/ in byte order, then src/db/tree.c,
+ * domain/domain.lang, and src/ir.h. */
 static const char *const CHECKER_FILES[] = {
   "src/front/ast.h",
   "src/front/base.c",
@@ -40,6 +41,8 @@ static const char *const CHECKER_FILES[] = {
   "src/front/u256.c",
   "src/front/u256.h",
   "src/db/tree.c",
+  "domain/domain.lang",
+  "src/ir.h",
 };
 
 #define CHECKER_FILE_COUNT (sizeof CHECKER_FILES / sizeof CHECKER_FILES[0])

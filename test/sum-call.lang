@@ -1,0 +1,26 @@
+-- S4 U10: guest Sum Refusal contract with ERC-20 pay/pull and option/bind.
+state State := makeState (held : U256)
+def init : State := makeState 0u
+def token : Addr := 0x00000000000000000000000000000000000000ee
+def vault : Addr := 0x00000000000000000000000000000000000000cc
+def owner : Addr := 0x00000000000000000000000000000000000000aa
+
+def deposit : (env : Env) -> (s : State) -> (amount : U256) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (amount : U256) =>
+    flagIf (u256Eq amount 0u)
+      (inl refuseZeroDen)
+      (option (inl refuseOverflow)
+        (fun w => inr (pair (makeState (u256Add (held s) amount w))
+                            (cons (pull token (caller env) vault amount) nil)))
+        (u256AddFits (held s) amount))
+
+def withdraw : (env : Env) -> (s : State) -> (start : Nat) -> (end : Nat) -> (amount : U256) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (start : Nat) (end : Nat) (amount : U256) =>
+    bind (checkWindow start end)
+      (fun (w : Window) =>
+        flagIf (u256Le amount (held s))
+          (inr (pair (makeState (u256Sub (held s) amount))
+                     (cons (pay token owner amount) nil)))
+          (inl refuseActor))
+
+def balance : (env : Env) -> (s : State) -> U256 := fun (env : Env) (s : State) => held s

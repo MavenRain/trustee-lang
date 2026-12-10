@@ -1,0 +1,4 @@
+-- REFUSE_LOWER: unguarded tsucc at a 64-bit Time ABI boundary is refused.
+state State := makeState (cur : Time)
+def init : State := makeState tzero
+def bad : Env -> State -> Time -> Time := fun (env : Env) (s : State) (t : Time) => tsucc t

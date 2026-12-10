@@ -160,6 +160,12 @@ void word_text(uint64_t sort, const U256 *x, char *buf, size_t cap) {
              (unsigned long long)x->limb[1], (unsigned long long)x->limb[0]);
     return;
   }
+  if (sort == WORD_BYTES32) {
+    snprintf(buf, cap, "0x%016llx%016llx%016llx%016llx",
+             (unsigned long long)x->limb[3], (unsigned long long)x->limb[2],
+             (unsigned long long)x->limb[1], (unsigned long long)x->limb[0]);
+    return;
+  }
   text[at] = '\0';
   text[--at] = 'u';
   do {

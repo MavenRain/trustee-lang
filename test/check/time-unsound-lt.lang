@@ -1,0 +1,4 @@
+-- PATH_END: Time does not saturate at UINT64_MAX, so ltDef tmax tmax cannot forge flagNo = flagYes.
+def tmax : Time := timeOf 18446744073709551615
+def ltDef : (a : Time) -> (b : Time) -> Path Flag (timeLt a b) (timeLe (tsucc a) b) := fun (a : Time) (b : Time) => refl
+def bad : Path Flag flagNo flagYes := ltDef tmax tmax

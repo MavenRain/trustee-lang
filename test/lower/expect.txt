@@ -12,3 +12,10 @@ emit.lang REFUSE_LOWER
 loop-word.lang REFUSE_LOWER
 orbit-word.lang REFUSE_LOWER
 glue-word.lang REFUSE_LOWER
+time-fold.lang REFUSE_LOWER
+time-elim.lang REFUSE_LOWER
+init-list-full.lang REFUSE_LOWER
+time-succ-unbounded.lang REFUSE_LOWER
+time-add-unbounded.lang REFUSE_LOWER
+time-dag-scale.lang REFUSE_LOWER
+time-min-dag.lang REFUSE_LOWER

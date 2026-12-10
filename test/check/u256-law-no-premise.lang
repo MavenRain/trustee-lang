@@ -1,0 +1,5 @@
+-- Negative test: u256AddSubCancel without the a <= b path premise (TYPE_MISMATCH).
+def bad : (a : U256) -> (b : U256) -> (e : Path Flag flagYes flagYes) ->
+  (w : U256AddFits a (u256Sub b a)) -> Path U256 (u256Add a (u256Sub b a) w) b :=
+  fun (a : U256) => fun (b : U256) => fun (e : Path Flag flagYes flagYes) =>
+  fun (w : U256AddFits a (u256Sub b a)) => u256AddSubCancel a b e w

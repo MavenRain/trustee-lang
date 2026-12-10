@@ -8,13 +8,11 @@
    param_count - 1. A heap block is a run of words. A target resets its bump
    allocator at each call.
 
-   Traps (C-K4b-7): the trapping ops (ADD64, MUL64, ADD_TRAP, MUL_TRAP, DIV)
-   stop the call with TRAP when the result is out of range. The lowering puts
-   an expression only in a strict position (a stored field, a map key or
-   value, an IF condition, an operand of one of these), and the branches of
-   an IF are statements, thus an eager trap gives the evaluator result. The
-   Wasm lowering of the H3 ruling uses the lazy ops ADD_CARRY and MUL_CARRY
-   instead. */
+   Exact ops (S4 U3, S1-1): no op stops the call. WORD_ADD and WORD_MUL are
+   the EVM ADD and MUL. The erased Fits proof of natAdd, natMul, u256Add and
+   u256Mul shows that the result is in range. DIV and MOD get a NonZero
+   divisor by type, and EVM DIV and MOD are total. The Wasm lowering of the
+   H3 ruling uses the lazy ops ADD_CARRY and MUL_CARRY. */
 #ifndef LANG_IR_H
 #define LANG_IR_H
 
@@ -24,10 +22,11 @@
 /* The ABI type of a parameter or a result. U256 and ADDR are for the EVM
    kit only (slice K4b): there a word is 32 bytes. */
 typedef enum {
-  IR_SCALAR_NAT,  /* uint64 */
-  IR_SCALAR_FLAG, /* bool */
-  IR_SCALAR_U256, /* uint256 */
-  IR_SCALAR_ADDR  /* address */
+  IR_SCALAR_NAT,     /* uint64 */
+  IR_SCALAR_FLAG,    /* bool */
+  IR_SCALAR_U256,    /* uint256 */
+  IR_SCALAR_ADDR,    /* address */
+  IR_SCALAR_BYTES32  /* bytes32 */
 } IrScalar;
 
 typedef enum {
@@ -40,15 +39,12 @@ typedef enum {
   IR_OP_MUL_CARRY, /* 1 when the product is larger than 2^64 - 1, else 0 */
   IR_OP_OR,        /* bitwise or (the lowering gives it flags only) */
   IR_OP_LT,        /* 1 when left < right, else 0 */
-  IR_OP_DIV,       /* the floor of left / right; traps when right is 0 */
-  IR_OP_ADD64,     /* the sum; traps when it is 2^64 or more (Nat) */
-  IR_OP_MUL64,     /* the product; traps when it is 2^64 or more (Nat) */
-  IR_OP_ADD_TRAP,  /* the sum; traps on a word overflow (U256) */
-  IR_OP_MUL_TRAP,  /* the product; traps on a word overflow (U256) */
+  IR_OP_DIV,       /* the floor of left / right; the divisor is a NonZero value (S1-9) */
   IR_OP_MIN,       /* the smaller operand */
   IR_OP_KECCAK,    /* keccak256(left . right), each a 32-byte word */
-  IR_OP_WORD_ADD,  /* the sum modulo 2^256 (a List word slot, C-c9-1) */
-  IR_OP_MOD        /* left modulo right; the divisor is a NonZero value (S1-9) */
+  IR_OP_WORD_ADD,  /* the sum modulo 2^256: EVM ADD (a Fits sum, a List index or slot) */
+  IR_OP_MOD,       /* left modulo right; the divisor is a NonZero value (S1-9) */
+  IR_OP_WORD_MUL   /* the product modulo 2^256: EVM MUL (a Fits product, S4 U3) */
 } IrOp;
 
 /* The call data that IR_EXPR_ENV reads (C-K4-12). */
@@ -81,6 +77,25 @@ struct IrExpr {
 
 typedef struct IrStmt IrStmt;
 
+/* The boundary refusal codes (Q-S4-10): the uint256 argument of the
+   Refusal(uint256) REVERT data (Q-S4-9). Codes 7 to 15 are reserved. Guest
+   Refusal constructor i has code REFUSAL_CODE_BASE + i (src/front/contract.h). */
+typedef enum {
+  IR_REFUSAL_BAD_CALLDATA = 0,
+  IR_REFUSAL_CALL_VALUE = 1,
+  IR_REFUSAL_DIRTY_ARG = 2,
+  IR_REFUSAL_UNKNOWN_SELECTOR = 3,
+  IR_REFUSAL_TOKEN_CALL = 4,
+  IR_REFUSAL_LIST_FULL = 5,
+  IR_REFUSAL_NONE = 6
+} IrRefusal;
+
+/* Global execution caps (S4 U12, Q-S4-12, Q-S4-U12-1, Q-S4-U12-2). */
+enum {
+  LIST_MAX = 64,
+  TOKEN_GAS_CAP = 100000
+};
+
 typedef struct {
   const IrStmt *const *items;
   size_t count;
@@ -90,14 +105,13 @@ typedef enum {
   IR_STMT_SET,    /* local := expr */
   IR_STMT_ALLOC,  /* local := address of a new block; word k := fields[k] */
   IR_STMT_IF,     /* expr != 0: body, else: otherwise */
-  IR_STMT_SWITCH, /* run arms[expr]; a value outside 0 to arm_count - 1 traps */
   IR_STMT_REPEAT, /* counter := expr, then run body counter times */
   IR_STMT_WHILE,  /* counter := expr; run body while counter > 0 and local != 0,
                      counter decreasing by 1 at each run; body sets local */
-  IR_STMT_TRAP,   /* stop the call: Wasm unreachable, EVM REVERT with Trap() */
   IR_STMT_RETURN, /* return expr */
   IR_STMT_SSTORE, /* storage word at slot expr := value (EVM SSTORE) */
-  IR_STMT_REVERT, /* stop the call, undo the stores: EVM REVERT with empty data */
+  IR_STMT_REFUSE, /* stop the call, undo the stores: EVM REVERT with the
+                     Refusal(uint256) data of code (Q-S4-9) */
   IR_STMT_STOP,   /* stop the call, keep the stores: EVM STOP */
   IR_STMT_LOG,    /* EVM LOG1 (C-K4-13): topic 0 = keccak256 of name(types),
                      data = the field_count words of fields */
@@ -109,19 +123,18 @@ struct IrStmt {
   IrStmtKind kind;
   uint32_t local;
   uint32_t counter;
+  uint32_t code; /* IR_STMT_REFUSE: the refusal code (IrRefusal) */
   const IrExpr *expr;
   const IrExpr *value;
   const IrExpr *const *fields;
   size_t field_count;
   IrBlock body;
   IrBlock otherwise;
-  const IrBlock *arms;
-  size_t arm_count;
   const char *name;      /* IR_STMT_LOG: the event name; IR_STMT_CALL: the function name */
   const IrScalar *types; /* IR_STMT_LOG and IR_STMT_CALL: the type of each field */
 };
 
-/* One exported entry. The body block ends in RETURN, TRAP, REVERT or STOP on
+/* One exported entry. The body block ends in RETURN, REVERT or STOP on
    each path. An EVM entry has no result: STOP ends it. */
 typedef struct {
   const char *name;

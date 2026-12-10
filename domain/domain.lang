@@ -272,3 +272,233 @@ def uaArrow : (A : Type 0) -> (B : Type 0) -> (C : Type 0) -> (e : Equiv A B) ->
   fun (A : Type 0) => fun (B : Type 0) => fun (C : Type 0) => fun (e : Equiv A B) => fun (f0 : A -> C) => fun (f1 : B -> C) =>
   fun (h : (a : A) -> Path C (f0 a) (f1 (witness e a))) =>
     fun (i : I) => fun (a : ua A B e @ i) => hcomp C (~i \/ i) (fun (j : I) => [ ~i -> h a @ ~j, i -> f1 a ]) (f1 (unglue a))
+
+-- Unary time (S4 U5, USER rulings Q-S4-5 and Q-S4-5a). The checker sees
+-- Time as the unary family tzero | tsucc with its fold, so a universal
+-- law over Time is a Path proof by fold. The evaluator and the EVM
+-- lowering hold a Time value as a 64-bit unsigned word and run the defs
+-- below in O(1). A grid test checks each fast def against its unary body.
+family Time := tzero | tsucc (tpred : Time)
+def timePred : Time -> Time := fun (t : Time) => elim (fun (u : Time) => Time) tzero (fun (k : Time) (ih : Time) => k) t
+def timeIsZero : Time -> Flag := fun (t : Time) => elim (fun (u : Time) => Flag) flagYes (fun (k : Time) (ih : Flag) => flagNo) t
+def timeOf : Nat -> Time := fun (n : Nat) => fold (fun (r : Time) => tsucc r) tzero n
+def timeAdd : Time -> Time -> Time := fun (a : Time) (b : Time) => fold a (fun (r : Time) => tsucc r) b
+def timeSub : Time -> Time -> Time := fun (a : Time) (b : Time) => fold a (fun (r : Time) => timePred r) b
+def timeLe : Time -> Time -> Flag := fun (a : Time) (b : Time) => timeIsZero (timeSub a b)
+def timeLt : Time -> Time -> Flag := fun (a : Time) (b : Time) => timeLe (tsucc a) b
+def timeEq : Time -> Time -> Flag := fun (a : Time) (b : Time) => timeIsZero (timeAdd (timeSub a b) (timeSub b a))
+def timeMin : Time -> Time -> Time := fun (a : Time) (b : Time) => timeSub a (timeSub a b)
+def timeMax : Time -> Time -> Time := fun (a : Time) (b : Time) => timeAdd a (timeSub b a)
+def timeClamp : Time -> Time -> Time -> Time := fun (lo : Time) (hi : Time) (t : Time) => timeMin hi (timeMax lo t)
+def timeAddCap : Time -> Time -> Time -> Time := fun (cap : Time) (a : Time) (b : Time) => timeMin (timeAdd a b) cap
+def timeSuccSat : Time -> Time := fun (t : Time) => timeAddCap (timeOf 18446744073709551615) t (tsucc tzero)
+def timeAddSat : Time -> Time -> Time := fun (a : Time) (b : Time) => timeAddCap (timeOf 18446744073709551615) a b
+
+-- Retainer records (S4 U7, USER rulings Q-S4-1, Q-S4-3 and Q-S4-7, reading
+-- R-3). A field name is a core name (rule R4), so each field has the prefix
+-- of its record. Offsets and block times are Nat (SPEC section 5). The
+-- Instrument constructor for pull is pullI: Out has pull (contract.c).
+-- Book uses constructor mkBook: examples/map.lang and residuals.lang use book.
+-- A checked constructor gives inr of the record, or inl of the Refusal
+-- constructor for the first broken invariant, in field order.
+def Amount : Type 0 := U256
+family Segment := segment (segFrom : Nat) (segUntil : Nat) (segNum : Amount) (segDen : Nat)
+family Mass := mass (massAt : Nat) (massAmount : Amount)
+family Rate := rate (rateSegments : List Segment) (rateMasses : List Mass)
+family Window := window (winStart : Nat) (winEnd : Nat)
+family Instrument := push | pullI | stream
+family Auth := auth (authInstrument : Instrument) (authPaused : Flag)
+family Dispute := dispute (disputeBps : List Nat)
+family Policy := policy (policyRate : Rate) (policyWindow : Window) (policyAuth : Auth) (policyDispute : Dispute)
+family Engagement := engagement (engClient : Addr) (engFirm : Addr) (engToken : Addr) (engArbiter : Addr) (engScopeHash : Bytes32) (engWindow : Window) (engCountersignedAt : Option Nat) (engCancelledAt : Option Nat)
+family Book := mkBook (bookFunded : Amount) (bookWithdrawn : Amount) (bookHistory : Amount) (bookCursor : Nat)
+def bpsOk : Nat -> Flag := fun (b : Nat) => natLe b 10000
+def allBpsOk : List Nat -> Flag := fun (xs : List Nat) => fold (fun (b : Nat) (acc : Flag) => flagIf (bpsOk b) acc flagNo) flagYes xs
+def natMax : Nat -> Nat -> Nat := fun (a : Nat) (b : Nat) => flagIf (natLe a b) b a
+def natMin : Nat -> Nat -> Nat := fun (a : Nat) (b : Nat) => natSub a (natSub a b)
+def natClamp : Nat -> Nat -> Nat -> Nat := fun (lo : Nat) (hi : Nat) (x : Nat) => natMin hi (natMax lo x)
+def u256Max : U256 := 0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffu
+def addSat : U256 -> U256 -> U256 := fun (a : U256) (b : U256) =>
+  option u256Max (fun (w : U256AddFits a b) => u256Add a b w) (u256AddFits a b)
+def segOffset : Segment -> Nat -> Nat := fun (s : Segment) (x : Nat) =>
+  elim (fun (_ : Segment) => Nat) (fun (f : Nat) (u : Nat) (n : Amount) (d : Nat) => natMin (natSub u f) (natSub x f)) s
+def segScale : Amount -> Nat -> Nat -> Amount := fun (n : Amount) (k : Nat) (d : Nat) =>
+  option 0u
+    (fun (nz : NonZero U256) =>
+      option 0u
+        (fun (w : U256MulFits n (toU256 k)) => u256Div (u256Mul n (toU256 k) w) nz)
+        (u256MulFits n (toU256 k)))
+    (nonZero (toU256 d))
+def segTerm : Segment -> Nat -> Amount := fun (s : Segment) (x : Nat) =>
+  segScale (segNum s) (segOffset s x) (segDen s)
+def massTerm : Mass -> Nat -> Amount := fun (m : Mass) (x : Nat) =>
+  flagIf (natLe (massAt m) x) (massAmount m) 0u
+def rateAddOpt : Amount -> Option Amount -> Option Amount :=
+  fun (x : Amount) (acc : Option Amount) =>
+    bind acc (fun (a : Amount) => map (fun (w : U256AddFits x a) => u256Add x a w) (u256AddFits x a))
+def rateSumFits : List Segment -> List Mass -> Flag :=
+  fun (ss : List Segment) (ms : List Mass) =>
+    option flagNo (fun (_ : Amount) => flagYes)
+      (fold (fun (m : Mass) (acc : Option Amount) => rateAddOpt (massAmount m) acc)
+        (fold (fun (seg : Segment) (acc : Option Amount) => rateAddOpt (segTerm seg (segUntil seg)) acc) (some 0u) ss)
+        ms)
+def segmentMulFits : Nat -> Nat -> Amount -> Flag :=
+  fun (f : Nat) (u : Nat) (n : Amount) =>
+    option flagNo (fun (_ : U256MulFits n (toU256 (natSub u f))) => flagYes) (u256MulFits n (toU256 (natSub u f)))
+def segmentOk : Segment -> Flag := fun (s : Segment) =>
+  elim (fun (_ : Segment) => Flag) (fun (f : Nat) (u : Nat) (n : Amount) (d : Nat) => flagIf (natLe f u) (flagIf (natEq d 0) flagNo (segmentMulFits f u n)) flagNo) s
+def allSegmentsOk : List Segment -> Flag := fun (xs : List Segment) => fold (fun (s : Segment) (acc : Flag) => flagIf (segmentOk s) acc flagNo) flagYes xs
+def windowOk : Window -> Flag := fun (w : Window) => elim (fun (_ : Window) => Flag) (fun (s : Nat) (e : Nat) => natLe s e) w
+def rateOk : Rate -> Flag := fun (r : Rate) => elim (fun (_ : Rate) => Flag) (fun (ss : List Segment) (ms : List Mass) => flagIf (allSegmentsOk ss) (rateSumFits ss ms) flagNo) r
+def disputeOk : Dispute -> Flag := fun (d : Dispute) => elim (fun (_ : Dispute) => Flag) (fun (xs : List Nat) => allBpsOk xs) d
+def segmentDenOk : Nat -> Nat -> Amount -> Nat -> Sum Refusal Segment :=
+  fun (f : Nat) (u : Nat) (n : Amount) (d : Nat) => flagIf (natEq d 0) (inl refuseZeroDen) (inr (segment f u n d))
+def checkSegment : Nat -> Nat -> Amount -> Nat -> Sum Refusal Segment :=
+  fun (f : Nat) (u : Nat) (n : Amount) (d : Nat) =>
+    flagIf (segmentMulFits f u n) (flagIf (natLe f u) (segmentDenOk f u n d) (inl refuseSegment)) (inl refuseSegment)
+def segmentRefusal : Segment -> Option Refusal :=
+  fun (s : Segment) =>
+    elim (fun (_ : Segment) => Option Refusal)
+      (fun (f : Nat) (u : Nat) (n : Amount) (d : Nat) =>
+        either (fun (r : Refusal) => some r) (fun (_ : Segment) => none) (checkSegment f u n d))
+      s
+def segmentsRefusal : List Segment -> Option Refusal :=
+  fun (xs : List Segment) =>
+    fold (fun (s : Segment) (acc : Option Refusal) =>
+      option acc (fun (r : Refusal) => some r) (segmentRefusal s)) none xs
+def checkWindow : Nat -> Nat -> Sum Refusal Window :=
+  fun (s : Nat) (e : Nat) => flagIf (natLe s e) (inr (window s e)) (inl refuseWindow)
+def checkDispute : List Nat -> Sum Refusal Dispute :=
+  fun (xs : List Nat) => flagIf (allBpsOk xs) (inr (dispute xs)) (inl refuseBps)
+def checkRate : List Segment -> List Mass -> Sum Refusal Rate :=
+  fun (ss : List Segment) (ms : List Mass) =>
+    option
+      (flagIf (rateSumFits ss ms) (inr (rate ss ms)) (inl refuseOverflow))
+      (fun (r : Refusal) => inl r)
+      (segmentsRefusal ss)
+def policyDisputeOk : Rate -> Window -> Auth -> Dispute -> Sum Refusal Policy :=
+  fun (r : Rate) (w : Window) (a : Auth) (d : Dispute) => flagIf (disputeOk d) (inr (policy r w a d)) (inl refuseBps)
+def policyWindowOk : Rate -> Window -> Auth -> Dispute -> Sum Refusal Policy :=
+  fun (r : Rate) (w : Window) (a : Auth) (d : Dispute) => flagIf (windowOk w) (policyDisputeOk r w a d) (inl refuseWindow)
+def checkPolicy : Rate -> Window -> Auth -> Dispute -> Sum Refusal Policy :=
+  fun (r : Rate) (w : Window) (a : Auth) (d : Dispute) =>
+    either (fun (err : Refusal) => inl err) (fun (_ : Rate) => policyWindowOk r w a d) (checkRate (rateSegments r) (rateMasses r))
+def checkEngagement : Addr -> Addr -> Addr -> Addr -> Bytes32 -> Window -> Sum Refusal Engagement :=
+  fun (c : Addr) (f : Addr) (t : Addr) (arb : Addr) (h : Bytes32) (w : Window) =>
+    flagIf (windowOk w) (inr (engagement c f t arb h w none none)) (inl refuseWindow)
+def checkBps : Nat -> Sum Refusal Nat :=
+  fun (b : Nat) => flagIf (bpsOk b) (inr b) (inl refuseBps)
+
+-- Accrual math (S4 U8, USER rulings Q-S4-U8-1 and Q-S4-U8-2, reading R-U8-1).
+-- Block times and segment offsets are Nat (Q-S4-U8-1). The cumulative accrual
+-- def is named earnedAt to avoid a rule R4 clash with the state field earned
+-- in existing examples and history tests (Q-S4-U8-2).
+def cumG : Rate -> Nat -> Amount := fun (r : Rate) (x : Nat) =>
+  fold (fun (m : Mass) (acc : Amount) => addSat (massTerm m x) acc)
+    (fold (fun (s : Segment) (acc : Amount) => addSat (segTerm s x) acc) 0u (rateSegments r))
+    (rateMasses r)
+def segSpanTerm : Segment -> Nat -> Nat -> Flag -> Amount :=
+  fun (seg : Segment) (loOff : Nat) (hiOff : Nat) (isClosed : Flag) =>
+    flagIf isClosed (segTerm seg hiOff) (u256Sub (segTerm seg hiOff) (segTerm seg loOff))
+def massSpanTerm : Mass -> Nat -> Nat -> Flag -> Amount :=
+  fun (m : Mass) (loOff : Nat) (hiOff : Nat) (isClosed : Flag) =>
+    flagIf (natLe (massAt m) hiOff)
+      (flagIf isClosed (massAmount m) (flagIf (natLe (massAt m) loOff) 0u (massAmount m)))
+      0u
+def spanG : Rate -> Nat -> Nat -> Flag -> Amount :=
+  fun (r : Rate) (loOff : Nat) (hiOff : Nat) (isClosed : Flag) =>
+    fold (fun (m : Mass) (acc : Amount) => addSat (massSpanTerm m loOff hiOff isClosed) acc)
+      (fold (fun (seg : Segment) (acc : Amount) => addSat (segSpanTerm seg loOff hiOff isClosed) acc) 0u (rateSegments r))
+      (rateMasses r)
+
+family PolicyEntry := policyEntry (peAt : Nat) (pePolicy : Policy)
+def PolicyHistory : Type 0 := List PolicyEntry
+
+def rateAtInit : Option Rate := none
+def rateAtStep : PolicyEntry -> Option Rate -> Nat -> Option Rate :=
+  fun (pe : PolicyEntry) (acc : Option Rate) (s : Nat) =>
+    option (flagIf (natLe s (peAt pe)) none (some (policyRate (pePolicy pe))))
+      (fun (r : Rate) => some r)
+      acc
+def rateAt : PolicyHistory -> Nat -> Rate := fun (h : PolicyHistory) (s : Nat) =>
+  option (rate nil nil) (fun (r : Rate) => r)
+    (fold (fun (pe : PolicyEntry) (acc : Option Rate) => rateAtStep pe acc s) rateAtInit h)
+
+def entrySpanWithClosed : Rate -> Nat -> Nat -> Nat -> Flag -> Amount :=
+  fun (r : Rate) (s : Nat) (lo : Nat) (hiEff : Nat) (isClosed : Flag) =>
+    flagIf (flagIf isClosed (natLe s hiEff) (flagIf (natLe hiEff lo) flagNo flagYes))
+      (spanG r (natSub lo s) (natSub hiEff s) isClosed)
+      0u
+def entrySpanAccrual : Rate -> Nat -> Nat -> Nat -> Nat -> Amount :=
+  fun (r : Rate) (s : Nat) (ti : Nat) (lo : Nat) (hiEff : Nat) =>
+    entrySpanWithClosed r s lo hiEff
+      (flagIf (natEq lo s) (flagIf (natLe s ti) flagNo flagYes) flagNo)
+def entryAccrual : Policy -> Engagement -> Nat -> Nat -> Nat -> Amount :=
+  fun (p : Policy) (e : Engagement) (ti : Nat) (hi : Nat) (t : Nat) =>
+    flagIf (authPaused (policyAuth p)) 0u
+      (option 0u
+        (fun (cs : Nat) =>
+          flagIf (natLe (winStart (engWindow e)) t)
+            (entrySpanAccrual
+              (policyRate p)
+              (winStart (engWindow e))
+              ti
+              (natMax (natMax (natMax ti (winStart (engWindow e))) (winStart (policyWindow p))) cs)
+              (natMin t
+                (natMin (winEnd (policyWindow p))
+                  (natMin (winEnd (engWindow e))
+                    (option hi (fun (c : Nat) => natMin c hi) (engCancelledAt e))))))
+            0u)
+        (engCountersignedAt e))
+
+def earnedStep : Engagement -> Nat -> PolicyEntry -> Prod Nat Amount -> Prod Nat Amount :=
+  fun (e : Engagement) (t : Nat) (pe : PolicyEntry) (acc : Prod Nat Amount) =>
+    pair (peAt pe)
+      (addSat
+        (entryAccrual (pePolicy pe) e (peAt pe) (first acc) t)
+        (second acc))
+def earnedAt : PolicyHistory -> Engagement -> Nat -> Amount :=
+  fun (h : PolicyHistory) (e : Engagement) (t : Nat) =>
+    second (fold (fun (pe : PolicyEntry) (acc : Prod Nat Amount) => earnedStep e t pe acc) (pair (winEnd (engWindow e)) 0u) h)
+def earnedSpan : PolicyHistory -> Engagement -> Nat -> Nat -> Amount :=
+  fun (h : PolicyHistory) (e : Engagement) (t1 : Nat) (t2 : Nat) =>
+    u256Sub (earnedAt h e t2) (earnedAt h e t1)
+
+def recognized : PolicyHistory -> Engagement -> Book -> Nat -> Amount :=
+  fun (h : PolicyHistory) (e : Engagement) (b : Book) (t : Nat) =>
+    u256Min (bookFunded b) (earnedAt h e t)
+def unearned : PolicyHistory -> Engagement -> Book -> Nat -> Amount :=
+  fun (h : PolicyHistory) (e : Engagement) (b : Book) (t : Nat) =>
+    u256Sub (bookFunded b) (recognized h e b t)
+def withdrawable : PolicyHistory -> Engagement -> Book -> Nat -> Amount :=
+  fun (h : PolicyHistory) (e : Engagement) (b : Book) (t : Nat) =>
+    u256Sub (recognized h e b t) (bookWithdrawn b)
+
+def settleAmount : Instrument -> Amount -> Amount -> Amount -> Amount :=
+  fun (inst : Instrument) (f : Amount) (e : Amount) (wd : Amount) =>
+    elim (fun (_ : Instrument) => Amount)
+      (u256Sub (u256Min f e) wd)
+      (u256Sub (u256Min f e) wd)
+      (u256Sub (u256Min f e) wd)
+      inst
+def disputeFirmRem : Amount -> Amount -> Amount -> Amount :=
+  fun (q : Amount) (rem : Amount) (b : Amount) =>
+    option 0u
+      (fun (w2 : U256MulFits q b) =>
+        option 0u
+          (fun (w3 : U256MulFits rem b) =>
+            addSat (u256Mul q b w2) (u256Div (u256Mul rem b w3) 10000u))
+          (u256MulFits rem b))
+      (u256MulFits q b)
+def disputeFirmRaw : Amount -> Nat -> Amount :=
+  fun (u : Amount) (v : Nat) =>
+    (fun (q : Amount) (b : Amount) =>
+      option 0u
+        (fun (w1 : U256MulFits q 10000u) =>
+          disputeFirmRem q (u256Sub u (u256Mul q 10000u w1)) b)
+        (u256MulFits q 10000u))
+      (u256Div u 10000u) (toU256 (natMin v 10000))
+def disputeFirm : Amount -> Nat -> Amount :=
+  fun (u : Amount) (v : Nat) => u256Min (disputeFirmRaw u v) u
+def disputeClient : Amount -> Nat -> Amount :=
+  fun (u : Amount) (v : Nat) => u256Sub u (disputeFirm u v)

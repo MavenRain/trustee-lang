@@ -5,9 +5,8 @@ set -eu
 fail=0
 build/asmtool || fail=$((fail + 1))
 
-# addPrice(uint64,bool,uint256,address), then Trap() (C-K4-9).
-want="addPrice 0x75de1ccc
-Trap 0xae96083a"
+# addPrice(uint64,bool,uint256,address) (C-K4-9).
+want="addPrice 0x75de1ccc"
 got=$(build/asmtool abi)
 [ "$got" = "$want" ] || { echo "FAIL abi: want $want, got $got"; fail=$((fail + 1)); }
 

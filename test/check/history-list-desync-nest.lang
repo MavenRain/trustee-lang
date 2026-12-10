@@ -1,0 +1,6 @@
+-- REFUSE_HISTORY_WRITE: nested State projection desyncs parallel history Lists.
+state State := makeState history (times : List Nat) history (hashes : List Bytes32)
+def init : State := makeState nil nil
+def desync : (e : Env) -> (s : State) -> (h : Bytes32) -> Sum Refusal (Prod State (List Out)) :=
+  fun (e : Env) (s : State) (h : Bytes32) =>
+    inr (pair (makeState (times s) (hashes (makeState (cons (now e) (times s)) (cons h (hashes s))))) nil)

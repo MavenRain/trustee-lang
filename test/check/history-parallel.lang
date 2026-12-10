@@ -1,0 +1,5 @@
+-- REFUSE_HISTORY_WRITE: appending only one of two parallel history Lists.
+state State := makeState history (times : List Nat) history (hashes : List Bytes32)
+
+def skew : (e : Env) -> (s : State) -> State := fun (e : Env) (s : State) =>
+  makeState (cons (now e) (times s)) (hashes s)

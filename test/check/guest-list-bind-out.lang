@@ -1,0 +1,2 @@
+-- REFUSE_CELL: guest bind on List cannot produce a non-word List from a word List.
+def bad : PolicyHistory -> PolicyHistory := fun (h : PolicyHistory) => bind (cons 0 nil) (fun (_ : Nat) => h)

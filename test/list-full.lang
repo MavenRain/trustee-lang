@@ -1,0 +1,20 @@
+-- LIST_MAX = 64 boundary and LIST_FULL (refuse 5) gate fixture (S4 U12, Q-S4-12).
+state State := makeState (xs : List U256)
+
+def init : State := makeState nil
+
+def addOrZero : U256 -> U256 -> U256 :=
+  fun (a b : U256) => option 0u (fun (w : U256AddFits a b) => u256Add a b w) (u256AddFits a b)
+
+def pushOne : (env : Env) -> (s : State) -> (x : U256) -> Option (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (x : U256) => some (pair (makeState (cons x (xs s))) nil)
+
+def pushEight : (env : Env) -> (s : State) -> (x : U256) -> Option (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (x : U256) =>
+    some (pair (makeState (cons x (cons x (cons x (cons x (cons x (cons x (cons x (cons x (xs s)))))))))) nil)
+
+def wipe : (env : Env) -> (s : State) -> Option (Prod State (List Out)) :=
+  fun (env : Env) (s : State) => some (pair (makeState nil) nil)
+
+def sum : (env : Env) -> (s : State) -> U256 :=
+  fun (env : Env) (s : State) => fold (fun (x : U256) (acc : U256) => addOrZero x acc) 0u (xs s)

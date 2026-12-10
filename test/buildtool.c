@@ -14,7 +14,7 @@
 
 static int selector_collision(void) {
   const IrStmt stop = {.kind = IR_STMT_STOP};
-  const IrStmt revert = {.kind = IR_STMT_REVERT};
+  const IrStmt revert = {.kind = IR_STMT_REFUSE};
   const IrStmt *stop_items[] = {&stop}, *revert_items[] = {&revert};
   IrFunc funcs[] = {
     {.name = "entry37557", .body = {stop_items, 1}},
@@ -78,8 +78,8 @@ static int long_event(void) {
 }
 
 static int runtime_size(void) {
-  /* A program with no entry: the dispatcher head, the REVERT block and the Trap() block. */
-  static const char want[] = "346100125760043610610012575f3560e01c5b5f5ffd5b63ae96083a60e01b5f5260045ffd\n";
+  /* A program with no entry: the dispatcher head and the shared Refusal(uint256) REVERT block. */
+  static const char want[] = "3460019061001b5750600436105f9061001b57505f3560e01c60035b63f9f116ec60e01b5f5260045260245ffd\n";
   unsigned char pairs[1000][64];
   char hex[sizeof want + 1u] = {0};
   FILE *out = tmpfile();
@@ -164,12 +164,56 @@ static int closed_pipe(void) {
   return ok;
 }
 
+static int gas_bound(void) {
+  const IrExpr zero = {.kind = IR_EXPR_CONST, .value = 0};
+  const IrExpr one = {.kind = IR_EXPR_CONST, .value = 1};
+  const IrExpr sload = {.kind = IR_EXPR_SLOAD, .left = &zero};
+  const IrExpr *call_fields[] = {&zero, &one};
+  const IrScalar call_types[] = {IR_SCALAR_ADDR, IR_SCALAR_U256};
+  const IrStmt stop = {.kind = IR_STMT_STOP};
+  const IrStmt store = {.kind = IR_STMT_SSTORE, .expr = &zero, .value = &one};
+  const IrStmt set_sload = {.kind = IR_STMT_SET, .local = 0, .expr = &sload};
+  const IrStmt *stop_b[] = {&stop}, *store_b[] = {&store}, *sload_b[] = {&set_sload};
+  const IrStmt if_yes = {.kind = IR_STMT_IF, .expr = &one, .body = {store_b, 1}, .otherwise = {stop_b, 1}};
+  const IrStmt if_no = {.kind = IR_STMT_IF, .expr = &one, .body = {stop_b, 1}, .otherwise = {store_b, 1}};
+  const IrStmt rep = {.kind = IR_STMT_REPEAT, .counter = 1, .expr = &one, .body = {sload_b, 1}};
+  const IrStmt call = {.kind = IR_STMT_CALL, .expr = &one, .name = "transfer", .types = call_types,
+                       .fields = call_fields, .field_count = 2};
+  const IrStmt *if_yes_b[] = {&if_yes, &stop}, *if_no_b[] = {&if_no, &stop};
+  const IrStmt *rep_b[] = {&rep, &stop}, *call_b[] = {&call, &stop}, *ss_b[] = {&store, &stop};
+  const IrFunc pair_f[] = {
+    {.name = "a", .body = {stop_b, 1}},
+    {.name = "b", .body = {stop_b, 1}}
+  };
+  const IrProgram pair_p = {pair_f, 2};
+  const IrFunc ss_f = {.name = "s", .body = {ss_b, 2}};
+  const IrFunc iy_f = {.name = "y", .body = {if_yes_b, 2}};
+  const IrFunc in_f = {.name = "n", .body = {if_no_b, 2}};
+  const IrFunc rp_f = {.name = "r", .local_count = 2, .body = {rep_b, 2}};
+  const IrFunc cl_f = {.name = "c", .body = {call_b, 2}};
+  const IrProgram ss_p = {&ss_f, 1}, iy_p = {&iy_f, 1}, in_p = {&in_f, 1}, rp_p = {&rp_f, 1}, cl_p = {&cl_f, 1};
+  uint64_t g0 = evm_gas_bound(&pair_p, 0), g1 = evm_gas_bound(&pair_p, 1);
+  uint64_t gs = evm_gas_bound(&ss_p, 0);
+  uint64_t gy = evm_gas_bound(&iy_p, 0), gn = evm_gas_bound(&in_p, 0);
+  uint64_t gr = evm_gas_bound(&rp_p, 0), gc = evm_gas_bound(&cl_p, 0);
+  int ok = g0 == 149u && g1 == 171u && gs == 22255u && gy == 22286u && gn == 22276u
+           && gr == 188u + (uint64_t)LIST_MAX * 2161u
+           && gc == 5496u + (uint64_t)TOKEN_GAS_CAP
+           && evm_gas_bound(&pair_p, 2) == 0u;
+  if (!ok)
+    fprintf(stderr, "FAIL gas_bound: g0=%llu g1=%llu gs=%llu gy=%llu gn=%llu gr=%llu gc=%llu\n",
+            (unsigned long long)g0, (unsigned long long)g1, (unsigned long long)gs,
+            (unsigned long long)gy, (unsigned long long)gn, (unsigned long long)gr, (unsigned long long)gc);
+  return ok;
+}
+
 int main(void) {
   int ok = runtime_size();
   ok &= runtime_limit();
   ok &= selector_collision();
   ok &= long_event();
   ok &= closed_pipe();
+  ok &= gas_bound();
   if (ok) puts("build output regressions: passed");
   return ok ? 0 : 1;
 }

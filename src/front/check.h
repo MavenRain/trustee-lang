@@ -12,7 +12,9 @@
 typedef struct {
   uint32_t param_count;
   int param_flag[ENTRY_PARAMS_MAX];
+  int param_time[ENTRY_PARAMS_MAX];
   int result_flag;
+  int result_time;
   int result_option;
 } Entry;
 
@@ -36,5 +38,8 @@ int eval_command(Machine *m, const char *name, char *const *args, int arg_count,
    and prints each call and the final state. Returns 0, 1 after a diagnostic,
    or 2 after an EVAL_ARGS diagnostic. */
 int run_command(Machine *m, const char *path, const char *text, size_t len, FILE *out);
+/* If CTOR_INST is a constructor of the Refusal family in M, writes its
+   boundary code (16 + index) to *CODE_OUT and returns 1; else 0. */
+int refusal_ctor_code(const Machine *m, uint32_t ctor_inst, uint32_t *code_out);
 
 #endif

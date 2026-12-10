@@ -1,0 +1,8 @@
+-- ok: Map Nat Time lookup miss returns tzero and mapSet preserves Time family inst.
+def m : Map Nat Time := mapEmpty
+def z : Time := mapGet m 0
+def p : Path Time z tzero := refl
+def m1 : Map Nat Time := mapSet m 1 (timeOf 42)
+def p1 : Path Time (mapGet m1 1) (timeOf 42) := refl
+def m2 : Map Nat Time := mapSet m1 1 tzero
+def p2 : Path (Map Nat Time) m2 m := refl

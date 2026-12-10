@@ -1,0 +1,2 @@
+-- REFUSE_KIT: Fin stays kit-only in S4 (VIS_INTERNAL).
+def T : Type 0 := Fin 2

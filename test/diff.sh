@@ -51,46 +51,51 @@ bal() {
 # row NAME MODE PRE BAL CALLS RESULT BAL2 LOG: the step of the last call of
 # CALLS (call lines, `;` between them) on the contract storage in the file
 # PRE and the mock storage `bal MODE BAL` (MODE none: no code at the token).
-# RESULT is ok or revert. After the step, the contract storage must equal
-# the state of `langc run` for CALLS (ok) or PRE (revert), the mock storage
-# must equal `bal MODE BAL2` and the logs must equal LOG.
+# RESULT is ok or `refuse CODE` (e.g. `refuse 4` for TOKEN_CALL). After the
+# step, the contract storage must equal the state of `langc run` for CALLS (ok)
+# or PRE (refuse), the mock storage must equal `bal MODE BAL2` and the logs
+# must equal LOG.
 row() {
+  _rname=$1 _rmode=$2 _rpre=$3 _rbal=$4 _rcalls=$5 _rres=$6 _rbal2=$7 _rlog=$8
   rows=$((rows + 1))
-  cp "$3" "$tmp/raw"
+  cp "$_rpre" "$tmp/raw"
   alloc=
-  [ "$2" = none ] ||
-    alloc=",\"0x$token\":{\"balance\":\"0x0\",\"code\":\"0x$(cat "$tmp/mock")\",\"storage\":{$(bal "$2" "$4" |
+  [ "$_rmode" = none ] ||
+    alloc=",\"0x$token\":{\"balance\":\"0x0\",\"code\":\"0x$(cat "$tmp/mock")\",\"storage\":{$(bal "$_rmode" "$_rbal" |
       awk '{ printf "%s\"0x%s\":\"0x%s\"", (NR > 1 ? "," : ""), $1, $2 }')}}"
-  printf '%s\n' "$5" | tr ';' '\n' >"$tmp/calls"
-  if [ "$6" = ok ]; then
+  printf '%s\n' "$_rcalls" | tr ';' '\n' >"$tmp/calls"
+  if [ "$_rres" = ok ]; then
     build/langc --kit run "$prog" "$tmp/calls" >"$tmp/run" 2>"$tmp/err" ||
-      { echo "FAIL diff $1: langc run: $(head -n 1 "$tmp/err")"; fail=$((fail + 1)); return; }
+      { echo "FAIL diff $_rname: langc run: $(head -n 1 "$tmp/err")"; fail=$((fail + 1)); return; }
     want "$(awk '$1 == "state" { sub(/^state /, ""); print }' "$tmp/run")"
   else
-    norm <"$3" >"$tmp/want"
+    norm <"$_rpre" >"$tmp/want"
   fi
-  set -- "$@" $(awk 'END { print }' "$tmp/calls")
-  _input=$(input "$prog" "${11}" "${12}")
-  if ! step "$9" "${10}" "$_input"; then
-    echo "FAIL diff $1: evm: $(head -n 1 "$tmp/dump")"
+  set -- $(awk 'END { print }' "$tmp/calls")
+  _rnow=$1 _rcaller=$2 _rfun=$3
+  shift 3
+  _input=$(input "$prog" "$_rfun" "$@")
+  if ! step "$_rnow" "$_rcaller" "$_input"; then
+    echo "FAIL diff $_rname: evm: $(head -n 1 "$tmp/dump")"
     fail=$((fail + 1))
     return
   fi
-  [ "$result" = "$6" ] || { echo "FAIL diff $1: want $6, got $result"; fail=$((fail + 1)); }
+  check_gas "diff $_rname" "$prog" "$_rfun"
+  [ "$result" = "$_rres" ] || { echo "FAIL diff $_rname: want $_rres, got $result"; fail=$((fail + 1)); }
   acct "$receiver" | norm >"$tmp/got"
   cmp -s "$tmp/want" "$tmp/got" || {
-    echo "FAIL diff $1: contract storage: want $(tr '\n' ' ' <"$tmp/want"), got $(tr '\n' ' ' <"$tmp/got")"
+    echo "FAIL diff $_rname: contract storage: want $(tr '\n' ' ' <"$tmp/want"), got $(tr '\n' ' ' <"$tmp/got")"
     fail=$((fail + 1))
   }
-  bal "$2" "$7" | norm >"$tmp/twant"
+  bal "$_rmode" "$_rbal2" | norm >"$tmp/twant"
   acct "$token" | norm >"$tmp/tgot"
   cmp -s "$tmp/twant" "$tmp/tgot" || {
-    echo "FAIL diff $1: mock storage: want $(tr '\n' ' ' <"$tmp/twant"), got $(tr '\n' ' ' <"$tmp/tgot")"
+    echo "FAIL diff $_rname: mock storage: want $(tr '\n' ' ' <"$tmp/twant"), got $(tr '\n' ' ' <"$tmp/tgot")"
     fail=$((fail + 1))
   }
-  logs "${10}" "$_input" || { echo "FAIL diff $1: evm --debug"; fail=$((fail + 1)); return; }
+  logs "$_rcaller" "$_input" || { echo "FAIL diff $_rname: evm --debug"; fail=$((fail + 1)); return; }
   _log=$(cat "$tmp/gotlogs")
-  [ "$_log" = "$8" ] || { echo "FAIL diff $1: logs: want ${8:--}, got ${_log:--}"; fail=$((fail + 1)); }
+  [ "$_log" = "$_rlog" ] || { echo "FAIL diff $_rname: logs: want ${_rlog:--}, got ${_log:--}"; fail=$((fail + 1)); }
 }
 
 if ! deploy "$prog"; then
@@ -106,16 +111,38 @@ paid="$moved $receiver:$neg aa:1e"
 # deposit: transferFrom(caller, vault, amount) from the contract.
 row pull-ok 0 "$tmp/s0" "" "$dep" ok "$moved" "$(lg bb cc 1e)"
 acct "$receiver" >"$tmp/s1"
-row pull-false 1 "$tmp/s0" "" "$dep" revert "" ""
+row pull-false 1 "$tmp/s0" "" "$dep" "refuse 4" "" ""
 row pull-empty 2 "$tmp/s0" "" "$dep" ok "$moved" "$(lg bb cc 1e)"
-row pull-revert 3 "$tmp/s0" "" "$dep" revert "" ""
-row pull-no-code none "$tmp/s0" "" "$dep" revert "" ""
+row pull-revert 3 "$tmp/s0" "" "$dep" "refuse 4" "" ""
+row pull-no-code none "$tmp/s0" "" "$dep" "refuse 4" "" ""
+row pull-wide 4 "$tmp/s0" "" "$dep" "refuse 4" "" ""
 # withdraw after the deposit: transfer(owner, amount); the contract is the sender.
 row pay-ok 0 "$tmp/s1" "$moved" "$wd" ok "$paid" "$(lg $receiver aa 1e)"
-row pay-false 1 "$tmp/s1" "$moved" "$wd" revert "$moved" ""
+row pay-false 1 "$tmp/s1" "$moved" "$wd" "refuse 4" "$moved" ""
 row pay-empty 2 "$tmp/s1" "$moved" "$wd" ok "$paid" "$(lg $receiver aa 1e)"
-row pay-revert 3 "$tmp/s1" "$moved" "$wd" revert "$moved" ""
-row pay-no-code none "$tmp/s1" "" "$wd" revert "" ""
+row pay-revert 3 "$tmp/s1" "$moved" "$wd" "refuse 4" "$moved" ""
+row pay-no-code none "$tmp/s1" "" "$wd" "refuse 4" "" ""
+row pay-wide 4 "$tmp/s1" "$moved" "$wd" "refuse 4" "$moved" ""
+
+# S4 U10: Sum Refusal entry ERC-20 mock failure rows (pull and pay).
+prog=test/sum-call.lang
+if ! deploy "$prog"; then
+  echo "FAIL diff $prog: deploy: $(head -n 1 "$tmp/dump")"
+  exit 1
+fi
+cp "$tmp/raw" "$tmp/ss0"
+sdep="100 0x$user deposit 30u"
+swd="$sdep;101 0x$user withdraw 5 10 30u"
+row sum-pull-ok 0 "$tmp/ss0" "" "$sdep" ok "$moved" "$(lg bb cc 1e)"
+acct "$receiver" >"$tmp/ss1"
+row sum-pull-false 1 "$tmp/ss0" "" "$sdep" "refuse 4" "" ""
+row sum-pull-empty 2 "$tmp/ss0" "" "$sdep" ok "$moved" "$(lg bb cc 1e)"
+row sum-pull-revert 3 "$tmp/ss0" "" "$sdep" "refuse 4" "" ""
+row sum-pull-no-code none "$tmp/ss0" "" "$sdep" "refuse 4" "" ""
+row sum-pull-wide 4 "$tmp/ss0" "" "$sdep" "refuse 4" "" ""
+row sum-pay-ok 0 "$tmp/ss1" "$moved" "$swd" ok "$paid" "$(lg $receiver aa 1e)"
+row sum-pay-revert 3 "$tmp/ss1" "$moved" "$swd" "refuse 4" "$moved" ""
+row sum-pay-wide 4 "$tmp/ss1" "$moved" "$swd" "refuse 4" "$moved" ""
 
 # sums: the mock storage rows (norm, no zero rows) of the pay and pull rows of
 # tmp/run: `pull TOKEN FROM TO AMOUNT` moves AMOUNT from FROM to TO and `pay
@@ -165,7 +192,11 @@ script() {
       fail=$((fail + 1))
       return
     fi
+    check_gas "diff $_script:$_k" "$_prog" "$_name"
     _want=$(awk -v k="$_k" '$1 == k { print $3 }' "$tmp/run")
+    [ "$_want" = revert ] && _want="refuse 6"
+    [ "$_want" = full ] && _want="refuse 5"
+    [ "$_want" = inl ] && _want="refuse $(refusal_code "$(awk -v k="$_k" '$1 == k { print $4 }' "$tmp/run")")"
     [ "$_want" = = ] && _want="out $(word "$(awk -v k="$_k" '$1 == k { print $4 }' "$tmp/run")")"
     case $result in
       "out "*) _hex=${result#out }
@@ -195,6 +226,11 @@ script examples/map.lang test/run/map.script
 script examples/residuals.lang test/run/residuals.script
 script examples/events.lang test/run/events.script
 script examples/lists.lang test/run/lists.script
+# S4 U10: Sum Refusal guest scripts (run vs EVM agreement on inl -> refuse 16 + i).
+script examples/refusal.lang test/run/refusal.script
+script test/sum-call.lang test/sum-call.script
+# S4 U12: LIST_MAX = 64 boundary and LIST_FULL (refuse 5) run vs EVM agreement.
+script test/list-full.lang test/list-full.script
 
 rm -rf "$tmp"
 echo "diff gate: $rows rows, $fail failures"

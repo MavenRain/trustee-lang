@@ -10,7 +10,7 @@
 
 /* The sort of a word. It is in the nat field of a TOK_WORD token, a
    TERM_WORD term, a CORE_WORD core term and a VAL_WORD value. */
-enum { WORD_U256 = 0, WORD_ADDR = 1 };
+enum { WORD_U256 = 0, WORD_ADDR = 1, WORD_BYTES32 = 2 };
 
 typedef struct {
   uint64_t limb[4];

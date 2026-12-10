@@ -36,13 +36,21 @@ refusals() {
       path="$tmp/refusal.lang"
     fi
     status=0
-    build/langc $(kit "$1/kit.txt" "$file") check "$path" 2>"$tmp/err" >/dev/null || status=$?
+    build/langc $(kit "$1/kit.txt" "$file") check "$path" >"$tmp/out" 2>"$tmp/err" || status=$?
     first=$(head -n 1 "$tmp/err")
     checked=$((checked + 1))
-    case "$status:$first" in
-      "1:langc: $code: "*) ;;
-      *) echo "FAIL $file: want exit 1 and $code, got exit $status: $first"; fail=$((fail + 1)) ;;
-    esac
+    if [ "$code" = "ok" ]; then
+      got=$(cat "$tmp/out")
+      if [ "$status:$got" != "0:ok" ]; then
+        echo "FAIL $file: want exit 0 and ok, got exit $status: $got $first"
+        fail=$((fail + 1))
+      fi
+    else
+      case "$status:$first" in
+        "1:langc: $code: "*) ;;
+        *) echo "FAIL $file: want exit 1 and $code, got exit $status: $first"; fail=$((fail + 1)) ;;
+      esac
+    fi
   done <"$1/expect.txt"
   echo "$2 refusals: $checked checked"
 }
@@ -63,6 +71,10 @@ while read -r file code; do
   fi
 done <test/check/expect.txt
 echo "kit-only refusals: $kit_only checked"
+if [ "$kit_only" -eq 0 ]; then
+  echo "FAIL kit-only refusals: expected at least 1 REFUSE_KIT row"
+  fail=$((fail + 1))
+fi
 
 # A refl refusal shows both normal forms.
 build/langc $(kit test/check/kit.txt bad-refl.lang) check test/check/bad-refl.lang 2>"$tmp/err" >/dev/null || true
@@ -381,23 +393,32 @@ ctotal=$(rg -c '^check ' "$tmp/u4-langc.dump" || echo 0)
 [ "$sstatus" -eq 0 ] && [ "$got" = '{"defs":2,"types":1,"refs":1,"names":2,"repointed":0,"rehashed":0,"rechecked":0}' ] &&
   [ "$ccount" -eq 2 ] && [ "$ctotal" -eq 2 ] ||
   { echo "FAIL langc add checker_hash: rc $sstatus got='$got' checks=$ccount/$ctotal"; fail=$((fail + 1)); }
-# Row 28: checkerhashtool list, header match, and 1-byte sensitivity on eval.c and tree.c.
+# Row 28: checkerhashtool list, header match, and 1-byte sensitivity on eval.c, tree.c, domain.lang and ir.h.
 dbchecks=$((dbchecks + 1))
 build/checkerhashtool list >"$tmp/chash.list"
-{ ls src/front/*.[ch]; echo src/db/tree.c; } >"$tmp/chash.want"
+{ ls src/front/*.[ch]; echo src/db/tree.c; echo domain/domain.lang; echo src/ir.h; } >"$tmp/chash.want"
 hhash=$(rg -o '0x([0-9a-f]{2})' -r '$1' build/checker_hash.h | tr -d '\n')
-mkdir -p "$tmp/chash-copy/src/front" "$tmp/chash-copy/src/db"
+mkdir -p "$tmp/chash-copy/src/front" "$tmp/chash-copy/src/db" "$tmp/chash-copy/domain"
 cp src/front/*.[ch] "$tmp/chash-copy/src/front/"
 cp src/db/tree.c "$tmp/chash-copy/src/db/"
+cp domain/domain.lang "$tmp/chash-copy/domain/"
+cp src/ir.h "$tmp/chash-copy/src/"
 chcopy=$(build/checkerhashtool hex "$tmp/chash-copy")
 printf ' ' >>"$tmp/chash-copy/src/front/eval.c"
 cheval=$(build/checkerhashtool hex "$tmp/chash-copy")
 cp src/front/eval.c "$tmp/chash-copy/src/front/eval.c"
 printf ' ' >>"$tmp/chash-copy/src/db/tree.c"
 chtree=$(build/checkerhashtool hex "$tmp/chash-copy")
+cp src/db/tree.c "$tmp/chash-copy/src/db/tree.c"
+printf ' ' >>"$tmp/chash-copy/domain/domain.lang"
+chdom=$(build/checkerhashtool hex "$tmp/chash-copy")
+cp domain/domain.lang "$tmp/chash-copy/domain/domain.lang"
+printf ' ' >>"$tmp/chash-copy/src/ir.h"
+chir=$(build/checkerhashtool hex "$tmp/chash-copy")
 cmp -s "$tmp/chash.list" "$tmp/chash.want" && [ "$chash" = "$hhash" ] &&
-  [ "$chcopy" = "$chash" ] && [ "$cheval" != "$chash" ] && [ "$chtree" != "$chash" ] ||
-  { echo "FAIL checkerhashtool: hash=$chash hdr=$hhash copy=$chcopy eval=$cheval tree=$chtree"; fail=$((fail + 1)); }
+  [ "$chcopy" = "$chash" ] && [ "$cheval" != "$chash" ] && [ "$chtree" != "$chash" ] &&
+  [ "$chdom" != "$chash" ] && [ "$chir" != "$chash" ] ||
+  { echo "FAIL checkerhashtool: hash=$chash hdr=$hhash copy=$chcopy eval=$cheval tree=$chtree dom=$chdom ir=$chir"; fail=$((fail + 1)); }
 # S3 U5 canonical tree decoder and term printer (dbtool print).
 u5_roundtrip() {
   u5mode=$1
@@ -531,7 +552,7 @@ u6_roundtrip "" test/db/u6-alias.lang alias &&
   rg -q '^def dupB ' "$tmp/u6-alias/d1/program.lang" &&
   rg -q '^def callDup ' "$tmp/u6-alias/d1/program.lang" ||
   { echo "FAIL langc export u6-alias"; fail=$((fail + 1)); }
-# Row 39: guest examples round trip (8/13 round trip; 1 refused internal op; 4 quoted-type bare lambda).
+# Row 39: guest examples round trip (23/37 round trip; 8 state + 1 internal op refused; 5 quoted-type bare lambda).
 dbchecks=$((dbchecks + 1))
 u6g_acc=0
 u6g_ok=0
@@ -544,6 +565,14 @@ for u6ex in examples/*.lang; do
   if build/langc --db "$tmp/u6-gchk.db" add "$u6ex" >/dev/null 2>&1; then
     u6g_acc=$((u6g_acc + 1))
     case "$u6b" in
+      contract.lang|events.lang|lists.lang|map.lang|refusal.lang|residuals.lang|state-no-history.lang|storage.lang)
+        if u6_refuse_shape "" "$u6ex" "g-$u6b" '"fault":"export".*"constraint":"no surface form: unknown (family|constructor|projection constructor)","kind":"definition"'; then
+          u6g_ref=$((u6g_ref + 1))
+        else
+          echo "FAIL langc export guest state $u6b"
+          u6g_bad=$((u6g_bad + 1))
+        fi
+        ;;
       cocell.lang)
         if u6_refuse_shape "" "$u6ex" "g-$u6b" '"fault":"export".*"constraint":"no surface form: internal op","kind":"definition"'; then
           u6g_ref=$((u6g_ref + 1))
@@ -552,7 +581,7 @@ for u6ex in examples/*.lang; do
           u6g_bad=$((u6g_bad + 1))
         fi
         ;;
-      dao.lang|dao3.lang|oneuse.lang|orbit.lang)
+      dao.lang|dao3.lang|oneuse.lang|orbit.lang|trace.lang)
         if u6_bare_type_infer "" "$u6ex" "g-$u6b"; then
           u6g_bare=$((u6g_bare + 1))
         else
@@ -572,9 +601,9 @@ for u6ex in examples/*.lang; do
   fi
 done
 echo "db: examples guest $u6g_acc round trip $u6g_ok"
-[ "$u6g_acc" -eq 13 ] && [ "$u6g_ok" -eq 8 ] && [ "$u6g_ref" -eq 1 ] && [ "$u6g_bare" -eq 4 ] && [ "$u6g_bad" -eq 0 ] ||
+[ "$u6g_acc" -eq 37 ] && [ "$u6g_ok" -eq 23 ] && [ "$u6g_ref" -eq 9 ] && [ "$u6g_bare" -eq 5 ] && [ "$u6g_bad" -eq 0 ] ||
   { echo "FAIL langc export examples guest: acc=$u6g_acc ok=$u6g_ok ref=$u6g_ref bare=$u6g_bare bad=$u6g_bad"; fail=$((fail + 1)); }
-# Row 40: kit examples round trip (22/41 round trip; 9 state, 4 finCase, 1 internal op refused; 5 bare lambda).
+# Row 40: kit examples round trip (26/47 round trip; 11 state, 4 finCase, 1 internal op refused; 5 bare lambda).
 dbchecks=$((dbchecks + 1))
 u6k_acc=0
 u6k_ok=0
@@ -587,7 +616,7 @@ for u6ex in examples/*.lang; do
   if build/langc --kit --db "$tmp/u6-kchk.db" add "$u6ex" >/dev/null 2>&1; then
     u6k_acc=$((u6k_acc + 1))
     case "$u6b" in
-      contract.lang|events.lang|fits.lang|lists.lang|map.lang|residuals.lang|state-aliases.lang|state-no-history.lang|storage.lang)
+      contract.lang|events.lang|fits.lang|lists.lang|map.lang|refusal.lang|residuals.lang|retainer.lang|state-aliases.lang|state-no-history.lang|storage.lang)
         if u6_refuse_shape "--kit" "$u6ex" "k-$u6b" '"fault":"export".*"constraint":"no surface form: unknown (family|constructor|projection constructor)","kind":"definition"'; then
           u6k_ref=$((u6k_ref + 1))
         else
@@ -631,7 +660,7 @@ for u6ex in examples/*.lang; do
   fi
 done
 echo "db: examples kit $u6k_acc round trip $u6k_ok"
-[ "$u6k_acc" -eq 41 ] && [ "$u6k_ok" -eq 22 ] && [ "$u6k_ref" -eq 14 ] && [ "$u6k_bare" -eq 5 ] && [ "$u6k_bad" -eq 0 ] ||
+[ "$u6k_acc" -eq 47 ] && [ "$u6k_ok" -eq 26 ] && [ "$u6k_ref" -eq 16 ] && [ "$u6k_bare" -eq 5 ] && [ "$u6k_bad" -eq 0 ] ||
   { echo "FAIL langc export examples kit: acc=$u6k_acc ok=$u6k_ok ref=$u6k_ref bare=$u6k_bare bad=$u6k_bad"; fail=$((fail + 1)); }
 # Row 41: output is the database (rc 1, exact fault line, no stderr, database bytes unchanged).
 dbchecks=$((dbchecks + 1))
@@ -818,7 +847,8 @@ u7_q "" "$u7c/a.db" 0 "$u7c/sig-abc.want" find-by-signature "$u7th" &&
   u7_q "" "$u7c/a.db" 1 "$u7c/bad-sig.want" find-by-signature "NotAType" &&
   u7_q "" "$u7c/a.db" 1 "$u7c/bad-sig.want" find-by-signature "Unit := unit" &&
   u7_q "--kit" "$u7kit/a.db" 0 "$u7kit/sig-nat.want" find-by-signature "Nat" &&
-  u7_q "" "$u7kit/a.db" 1 "$u7c/bad-sig.want" find-by-signature "Nat" &&
+  u7_q "" "$u7kit/a.db" 0 "$u7kit/sig-nat.want" find-by-signature "Nat" &&
+  u7_q "" "$u7kit/a.db" 1 "$u7c/bad-sig.want" find-by-signature "Fin 2" &&
   [ "$u7planrc" -eq 0 ] && [ ! -s "$u7c/plan.err" ] && rg -q 'defs_type' "$u7c/plan.out" ||
   { echo "FAIL query find-by-signature and defs_type plan"; fail=$((fail + 1)); }
 # Row 49: unknown query form and bad arg count give exit 2 and empty stdout.
@@ -968,7 +998,157 @@ sstatus=0
 build/dbtool steps test/db/u9-reject.steps "$tmp/u9-reject.db" >"$tmp/u9-reject.got" 2>"$tmp/u9-reject.err" || sstatus=$?
 [ "$sstatus" -eq 1 ] && [ ! -s "$tmp/u9-reject.err" ] && cmp -s "$tmp/u9-reject.got" test/db/u9-reject.out ||
   { echo "FAIL U9 Row 61 reject: rc $sstatus"; fail=$((fail + 1)); }
+# Row 62: S4 U2 guest entry file commits to a fresh db with langc add (no --kit).
+dbchecks=$((dbchecks + 1))
+sstatus=0
+build/langc --db "$tmp/s4-u2-guest.db" add test/db/s4-u2-guest-entry.lang >"$tmp/s4-u2-guest.out" 2>"$tmp/s4-u2-guest.err" || sstatus=$?
+s4u2line=$(cat "$tmp/s4-u2-guest.out")
+build/dbtool dump "$tmp/s4-u2-guest.db" >"$tmp/s4-u2-guest.dump" 2>&1
+s4u2checks=$(rg -c "^check [0-9a-f]{64} $chash typed ok$" "$tmp/s4-u2-guest.dump" || echo 0)
+[ "$sstatus" -eq 0 ] && [ ! -s "$tmp/s4-u2-guest.err" ] &&
+  [ "$s4u2line" = '{"defs":2,"types":2,"refs":0,"names":2,"repointed":0,"rehashed":0,"rechecked":0}' ] &&
+  [ "$s4u2checks" -eq 2 ] ||
+  { echo "FAIL S4 U2 Row 62 guest add: rc $sstatus got='$s4u2line' checks=$s4u2checks"; fail=$((fail + 1)); }
+# Row 63: S4 U5 guest Time file with universal Path proof commits via langc add (no --kit).
+dbchecks=$((dbchecks + 1))
+sstatus=0
+build/langc --db "$tmp/s4-u5-time.db" add test/db/s4-u5-guest-time.lang >"$tmp/s4-u5-time.out" 2>"$tmp/s4-u5-time.err" || sstatus=$?
+s4u5line=$(cat "$tmp/s4-u5-time.out")
+build/dbtool dump "$tmp/s4-u5-time.db" >"$tmp/s4-u5-time.dump" 2>&1
+s4u5checks=$(rg -c "^check [0-9a-f]{64} $chash typed ok$" "$tmp/s4-u5-time.dump" || echo 0)
+[ "$sstatus" -eq 0 ] && [ ! -s "$tmp/s4-u5-time.err" ] &&
+  [ "$s4u5line" = '{"defs":3,"types":3,"refs":0,"names":3,"repointed":0,"rehashed":0,"rechecked":0}' ] &&
+  [ "$s4u5checks" -eq 3 ] ||
+  { echo "FAIL S4 U5 Row 63 guest time add: rc $sstatus got='$s4u5line' checks=$s4u5checks"; fail=$((fail + 1)); }
+# Row 64: S4 U6 guest U256 path laws commit via langc add with distinct hashes (no --kit).
+dbchecks=$((dbchecks + 1))
+sstatus=0
+build/langc --db "$tmp/s4-u6-laws.db" add test/db/s4-u6-guest-laws.lang >"$tmp/s4-u6-laws.out" 2>"$tmp/s4-u6-laws.err" || sstatus=$?
+s4u6line=$(cat "$tmp/s4-u6-laws.out")
+build/dbtool dump "$tmp/s4-u6-laws.db" >"$tmp/s4-u6-laws.dump" 2>&1
+s4u6checks=$(rg -c "^check [0-9a-f]{64} $chash typed ok$" "$tmp/s4-u6-laws.dump" || echo 0)
+[ "$sstatus" -eq 0 ] && [ ! -s "$tmp/s4-u6-laws.err" ] &&
+  [ "$s4u6line" = '{"defs":3,"types":3,"refs":0,"names":3,"repointed":0,"rehashed":0,"rechecked":0}' ] &&
+  [ "$s4u6checks" -eq 3 ] ||
+  { echo "FAIL S4 U6 Row 64 guest laws add: rc $sstatus got='$s4u6line' checks=$s4u6checks"; fail=$((fail + 1)); }
+# Row 65: S4 U7 guest list-free retainer records commit via langc add (no --kit).
+dbchecks=$((dbchecks + 1))
+sstatus=0
+build/langc --db "$tmp/s4-u7-records.db" add test/db/s4-u7-guest-records.lang >"$tmp/s4-u7-records.out" 2>"$tmp/s4-u7-records.err" || sstatus=$?
+s4u7line=$(cat "$tmp/s4-u7-records.out")
+build/dbtool dump "$tmp/s4-u7-records.db" >"$tmp/s4-u7-records.dump" 2>&1
+s4u7checks=$(rg -c "^check [0-9a-f]{64} $chash typed ok$" "$tmp/s4-u7-records.dump" || echo 0)
+[ "$sstatus" -eq 0 ] && [ ! -s "$tmp/s4-u7-records.err" ] &&
+  [ "$s4u7line" = '{"defs":6,"types":6,"refs":0,"names":6,"repointed":0,"rehashed":0,"rechecked":0}' ] &&
+  [ "$s4u7checks" -eq 6 ] ||
+  { echo "FAIL S4 U7 Row 65 guest records add: rc $sstatus got='$s4u7line' checks=$s4u7checks"; fail=$((fail + 1)); }
+# Row 66: S4 U8 guest accrual and custody universal Path laws commit via langc add (no --kit).
+dbchecks=$((dbchecks + 1))
+sstatus=0
+build/langc --db "$tmp/s4-u8-accrual.db" add test/db/s4-u8-guest-accrual.lang >"$tmp/s4-u8-accrual.out" 2>"$tmp/s4-u8-accrual.err" || sstatus=$?
+s4u8line=$(cat "$tmp/s4-u8-accrual.out")
+build/dbtool dump "$tmp/s4-u8-accrual.db" >"$tmp/s4-u8-accrual.dump" 2>&1
+s4u8checks=$(rg -c "^check [0-9a-f]{64} $chash typed ok$" "$tmp/s4-u8-accrual.dump" || echo 0)
+[ "$sstatus" -eq 0 ] && [ ! -s "$tmp/s4-u8-accrual.err" ] &&
+  [ "$s4u8line" = '{"defs":13,"types":13,"refs":7,"names":15,"repointed":0,"rehashed":0,"rechecked":0}' ] &&
+  [ "$s4u8checks" -eq 13 ] ||
+  { echo "FAIL S4 U8 Row 66 guest accrual laws add: rc $sstatus got='$s4u8line' checks=$s4u8checks"; fail=$((fail + 1)); }
+# Row 67: S4 U9 guest contract with history Map and parallel history Lists (with Env.now append) commits via langc add (no --kit).
+dbchecks=$((dbchecks + 1))
+sstatus=0
+build/langc --db "$tmp/s4-u9-history.db" add test/db/s4-u9-guest-history.lang >"$tmp/s4-u9-history.out" 2>"$tmp/s4-u9-history.err" || sstatus=$?
+s4u9line=$(cat "$tmp/s4-u9-history.out")
+build/dbtool dump "$tmp/s4-u9-history.db" >"$tmp/s4-u9-history.dump" 2>&1
+s4u9checks=$(rg -c "^check [0-9a-f]{64} $chash typed ok$" "$tmp/s4-u9-history.dump" || echo 0)
+[ "$sstatus" -eq 0 ] && [ ! -s "$tmp/s4-u9-history.err" ] &&
+  [ "$s4u9line" = '{"defs":3,"types":3,"refs":0,"names":3,"repointed":0,"rehashed":0,"rechecked":0}' ] &&
+  [ "$s4u9checks" -eq 3 ] ||
+  { echo "FAIL S4 U9 Row 67 guest history add: rc $sstatus got='$s4u9line' checks=$s4u9checks"; fail=$((fail + 1)); }
+# Row 68: quote_time DB export -> add hash round-trip on quoted nonzero Time value (refl) and Map Nat Time.
+dbchecks=$((dbchecks + 1))
+cat >"$tmp/s4-time-rt.lang" <<'EOF'
+def eq5 : Path Time (timeOf 5) (timeOf 5) := refl
+def mt : Map Nat Time := mapEmpty
+def g0 : Time := mapGet mt 0
+EOF
+mkdir -p "$tmp/s4-time-exp"
+sstatus=0
+build/langc --db "$tmp/s4-time-a.db" add "$tmp/s4-time-rt.lang" >/dev/null 2>"$tmp/s4-time-rt.err" || sstatus=$?
+[ "$sstatus" -ne 0 ] || build/langc --db "$tmp/s4-time-a.db" export "$tmp/s4-time-exp" >/dev/null 2>>"$tmp/s4-time-rt.err" || sstatus=$?
+[ "$sstatus" -ne 0 ] || build/langc --db "$tmp/s4-time-b.db" add "$tmp/s4-time-exp/program.lang" >/dev/null 2>>"$tmp/s4-time-rt.err" || sstatus=$?
+build/dbtool dump "$tmp/s4-time-a.db" >"$tmp/s4-time-a.dump" 2>&1
+build/dbtool dump "$tmp/s4-time-b.db" >"$tmp/s4-time-b.dump" 2>&1
+[ "$sstatus" -eq 0 ] && [ ! -s "$tmp/s4-time-rt.err" ] && cmp -s "$tmp/s4-time-a.dump" "$tmp/s4-time-b.dump" ||
+  { echo "FAIL S4 Row 68 quote_time/Map-Time round-trip: rc $sstatus"; diff -u "$tmp/s4-time-a.dump" "$tmp/s4-time-b.dump" | head -n 20; fail=$((fail + 1)); }
 echo "db: $dbchecks checks"
+
+# S4 U7 (I3, USER ruling Q-S4-U7-2): excluded governance identifiers in
+# domain/, src/, examples/ (code only, skipping --, //, and /* ... */
+# comments). The 5 inherited orbit-lang DAO prelude files are exempt for
+# Tally and Aggregation only; the other 9 names must be 0 everywhere, and
+# all 11 names must be 0 outside those 5 files.
+i3_strip_code() {
+  awk '
+    BEGIN { sq = sprintf("%c", 39) }
+    FNR == 1 { in_c = 0; is_lang = (FILENAME ~ /\.lang$/) }
+    {
+      s = $0
+      if (is_lang) {
+        sub(/--.*/, "", s)
+        printf "%s:%d:%s\n", FILENAME, FNR, s
+        next
+      }
+      out = ""
+      in_sq = 0
+      in_dq = 0
+      n = length(s)
+      i = 1
+      while (i <= n) {
+        ch = substr(s, i, 1)
+        c2 = substr(s, i, 2)
+        if (in_c) {
+          if (c2 == "*/") { in_c = 0; i += 2 } else { i++ }
+        } else if (in_sq) {
+          if (ch == "\\") { out = out c2; i += 2 }
+          else { out = out ch; if (ch == sq) in_sq = 0; i++ }
+        } else if (in_dq) {
+          if (ch == "\\") { out = out c2; i += 2 }
+          else { out = out ch; if (ch == "\"") in_dq = 0; i++ }
+        } else if (c2 == "/*") {
+          in_c = 1; i += 2
+        } else if (c2 == "//") {
+          break
+        } else if (ch == sq) {
+          in_sq = 1; out = out ch; i++
+        } else if (ch == "\"") {
+          in_dq = 1; out = out ch; i++
+        } else {
+          out = out ch; i++
+        }
+      }
+      printf "%s:%d:%s\n", FILENAME, FNR, out
+    }
+  ' "$@"
+}
+i3_other='members|decisions|Ballot|Ballots|ChoiceRule|policyOf|GovPi|IsSelfConstitutingPolicy|REFUSE_BIFURCATION'
+i3_all="$i3_other|Tally|Aggregation"
+i3_files_all=$(rg --files domain src examples)
+i3_files_nondao=$(rg --files domain src examples -g '!src/front/front.c' -g '!src/front/check.c' -g '!src/db/export.c' -g '!examples/dao.lang' -g '!examples/regimes.lang')
+i3_hits=0
+i3_strip_code $i3_files_all >"$tmp/i3-all.txt"
+if rg -n -w "$i3_other" "$tmp/i3-all.txt" >"$tmp/i3-hit1.txt"; then
+  echo "FAIL I3 excluded name (all files): $(head -n 3 "$tmp/i3-hit1.txt")"
+  i3_hits=$((i3_hits + $(wc -l < "$tmp/i3-hit1.txt")))
+fi
+i3_strip_code $i3_files_nondao >"$tmp/i3-nondao.txt"
+if rg -n -w "$i3_all" "$tmp/i3-nondao.txt" >"$tmp/i3-hit2.txt"; then
+  echo "FAIL I3 excluded name (non-exempt files): $(head -n 3 "$tmp/i3-hit2.txt")"
+  i3_hits=$((i3_hits + $(wc -l < "$tmp/i3-hit2.txt")))
+fi
+echo "i3 excluded names: $i3_hits hits"
+if [ "$i3_hits" -ne 0 ]; then
+  fail=$((fail + 1))
+fi
 rm -rf "$tmp"
 
 # design/DESIGN.md keeps the USER request byte-exact, so the scan skips it.

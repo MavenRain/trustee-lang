@@ -1,0 +1,4 @@
+-- REFUSE_LOWER: unguarded timeAdd at a 64-bit Time ABI boundary is refused.
+state State := makeState (cur : Time)
+def init : State := makeState tzero
+def bad : Env -> State -> Time -> Time -> Time := fun (env : Env) (s : State) (a : Time) (b : Time) => timeAdd a b

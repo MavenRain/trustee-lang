@@ -1,0 +1,2 @@
+-- REFUSE_CELL: guest pure on List cannot construct a non-word List (PolicyHistory = List PolicyEntry).
+def bad : PolicyEntry -> PolicyHistory := fun (pe : PolicyEntry) => pure pe

@@ -1,0 +1,7 @@
+-- REFUSE_LOWER (S4 U5): run-time elim on Time is not lowered (no loops).
+state State := makeState (cur : Time)
+def init : State := makeState tzero
+
+def badElim : (env : Env) -> (s : State) -> (t : Time) -> Time :=
+  fun (env : Env) (s : State) (t : Time) =>
+    elim (fun (u : Time) => Time) tzero (fun (k : Time) (ih : Time) => k) t

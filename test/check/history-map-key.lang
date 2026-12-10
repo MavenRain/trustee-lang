@@ -1,0 +1,6 @@
+-- REFUSE_HISTORY_WRITE: writing a history Map entry at a different key than read.
+state State := makeState history (books : Map Nat Nat)
+
+def wrongKey : State -> Nat -> Nat -> Option State := fun (s : State) (k1 : Nat) (k2 : Nat) =>
+  bind (addFits (mapGet (books s) k1) 1) (fun (w : AddFits (mapGet (books s) k1) 1) =>
+    some (makeState (mapSet (books s) k2 (natAdd (mapGet (books s) k1) 1 w))))

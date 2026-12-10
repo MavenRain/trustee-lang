@@ -23,14 +23,14 @@ Date: 2026-10-07. Machine: macOS, AArch64.
 
 ## K4 result (slice K4d)
 
-- K4 uses the escrowc path. `test/evm.sh` runs 7 chains of `evm run --prestate ... --dump` (75 steps since slice S2; 43 steps in 6 chains at the K4d measurement). `test/diff.sh` runs the CALL failure table (10 rows) and 5 call scripts on the mock ERC-20 at the token address. The gate uses no t8n, no statetest and no anvil.
+- K4 uses the escrowc path. `test/evm.sh` runs 10 chains of `evm run --prestate ... --dump` (131 steps since slice S4; 75 steps in 7 chains in slice S2; 43 steps in 6 chains at the K4d measurement). `test/diff.sh` runs the CALL failure table (21 rows: 12 on `examples/contract.lang` and 9 on `test/sum-call.lang`) and 8 call scripts (29 rows total; 10 failure rows and 5 call scripts at K4d) on the mock ERC-20 at the token address. The gate uses no t8n, no statetest and no anvil.
 - Each pay and each pull is one CALL to the token (C-K4d-6). Pay is `transfer(payTo, payAmount)`. Pull is `transferFrom(pullFrom, pullTo, pullAmount)`. The contract is the sender.
-- Each CALL forwards all gas (`GAS`) and 0 wei (C-K4d-7). There is no gas cap.
-- The CALL must succeed. Its return data must either be 32 bytes equal to the word 1, or be empty with code at the token (`EXTCODESIZE`). If either check fails, the step does a REVERT with empty data (C-K4-14).
+- Each CALL forwards `TOKEN_GAS_CAP` (100000) gas and 0 wei (S4 U12, Q-S4-12, Q-S4-U12-2; supersedes K4d `GAS` forwarding). `LIST_MAX` is 64 (overflow refuses `LIST_FULL`, code 5). Each function item in the JSON ABI reports its static `"gas"` upper bound, and `test/dispatch.sh`, `test/evm.sh`, and `test/diff.sh` check `gasUsed <= bound`.
+- The CALL must succeed. Its return data must either be 32 bytes equal to the word 1, or be empty with code at the token (`EXTCODESIZE`). If either check fails, the step reverts with `Refusal(4)` (`TOKEN_CALL`, Q-S4-9, Q-S4-10; supersedes K4d empty-data REVERT).
 
 ## Gas of each chain step (C-K4-19)
 
-Measured on 2026-10-10 at LT 382e224 with geth `evm` 1.14.12: each step of `test/evm.sh` and `test/diff.sh` again with `evm run --statdump`. The value is the gas of the execution. `evm run` does not add the intrinsic gas of a transaction. The list does not include the deploy steps. The gate does not check the gas, and there is no cap.
+Measured on 2026-10-10 at LT 382e224 with geth `evm` 1.14.12: each step of `test/evm.sh` and `test/diff.sh` again with `evm run --statdump`. The value is the gas of the execution. `evm run` does not add the intrinsic gas of a transaction. The list does not include the deploy steps. At that K4d measurement, the gate did not check gas and there was no cap (superseded in slice S4 U12; see above).
 
 | Chain of `test/evm.sh` | Program | Gas of each step |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ Measured on 2026-10-10 at LT 382e224 with geth `evm` 1.14.12: each step of `test
 | `test/run/lists.script` | `examples/lists.lang` | 2399, 2342, 2378, 44415, 4638, 71653, 9158, 9435, 27315, 11418, 11778, 16381, 16466, 11418, 2409 |
 | `test/same-state.script` | `test/same-state.lang` | 3542, 23597, 3542, 6497, 3542 |
 
-Slice S2 (2026-12-08) changed the chains after this measurement. `test/run/residuals.script` has 8 steps (S2 removed one step with the `crash` entry). `test/fits-evm.script` on `test/fits-evm.lang` is chain 7 and has 33 steps. The S2 lowering changed the arithmetic code, and the gas of the S2 code is not measured: the gas values in this section are for the 2026-10-10 code only.
+Slice S2 (2026-12-08) changed the chains after this measurement. `test/run/residuals.script` has 8 steps (S2 removed one step with the `crash` entry). `test/fits-evm.script` on `test/fits-evm.lang` is chain 7 and has 33 steps. Slice S4 (2026-12-10) added chains 8 to 10 (`test/time-evm.script` 30 steps, `test/run/refusal.script` 3 steps, `test/list-full.script` 23 steps), expanded `test/diff.sh` to 21 failure rows and 8 scripts, and added static ABI `"gas"` bound checks (`gasUsed <= bound`) with `TOKEN_GAS_CAP` (100000) and `LIST_MAX` (64). The S2/S4 lowering changed the arithmetic and refusal code, and the gas table above is for the 2026-10-10 code only.
 
 `test/diff.sh` runs `examples/contract.lang` with the mock:
 

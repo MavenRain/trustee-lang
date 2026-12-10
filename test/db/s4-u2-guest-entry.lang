@@ -1,0 +1,6 @@
+-- S4 U2: guest entry file committed with langc add (no --kit).
+state State := makeState (scopeHash : Bytes32) (count : Nat)
+def init : State := makeState 0x0000000000000000000000000000000000000000000000000000000000000001 0
+def setScope : (env : Env) -> (s : State) -> (h : Bytes32) -> Sum Refusal (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (h : Bytes32) =>
+    flagIf (bytes32Eq h (scopeHash s)) (inl refuseWindow) (inr (pair (makeState h 1) nil))

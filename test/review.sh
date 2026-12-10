@@ -21,6 +21,15 @@ normal=$(build/langc --kit eval "$tmp/constructor.lang" value)
 printf 'def value : Unit -> Flag := %s\ndef answer : Nat := flagIf (value unit) 1 2\n' "$normal" >"$tmp/roundtrip.lang"
 test "$(build/langc --kit eval "$tmp/roundtrip.lang" answer)" = 1
 
+# Reducing a closure can expose a U256 primitive law with the binder's old name.
+cat >"$tmp/u256law.lang" <<'EOF'
+def commLaw : (a : U256) -> (b : U256) -> Path U256 (u256Min a b) (u256Min b a) := fun a b => u256MinComm a b
+def value : Unit -> (a : U256) -> (b : U256) -> Path U256 (u256Min a b) (u256Min b a) := fun u256MinComm => commLaw
+EOF
+normal=$(build/langc eval "$tmp/u256law.lang" value)
+printf 'def value : Unit -> (a : U256) -> (b : U256) -> Path U256 (u256Min a b) (u256Min b a) := %s\n' "$normal" >"$tmp/roundtrip.lang"
+test "$(build/langc check "$tmp/roundtrip.lang")" = ok
+
 # A generated eta binder must also print as a source identifier.
 printf 'def value : Unit -> (a b : Nat) -> AddFits a b -> Nat := fun u => natAdd\n' >"$tmp/eta.lang"
 normal=$(build/langc --kit eval "$tmp/eta.lang" value)

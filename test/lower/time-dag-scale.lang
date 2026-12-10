@@ -1,0 +1,10 @@
+state State := makeState (cur : Time)
+def init : State := makeState tzero
+def d1 : Time -> Time := fun x => timeAdd x x
+def d2 : Time -> Time := fun x => d1 (d1 x)
+def d4 : Time -> Time := fun x => d2 (d2 x)
+def d8 : Time -> Time := fun x => d4 (d4 x)
+def d16 : Time -> Time := fun x => d8 (d8 x)
+def d32 : Time -> Time := fun x => d16 (d16 x)
+def d40 : Time -> Time := fun x => d32 (d8 x)
+def boom : Env -> State -> Time -> Flag := fun env s t => timeLe (d40 t) t

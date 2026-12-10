@@ -5,6 +5,7 @@
 #define LANG_EVM_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #include "target.h"
@@ -27,8 +28,8 @@ typedef enum {
    storage words: bytes 0 to 31 the slot, bytes 32 to 63 the value, both
    big-endian. The creation code stores each pair with a value that is not
    zero (PUSH value, PUSH slot, SSTORE), then returns the runtime code. The
-   runtime code is the dispatcher head, the shared REVERT and Trap() blocks
-   and one block per entry or view. TARGET_PART_RUNTIME writes only
+   runtime code is the dispatcher head, the shared Refusal(uint256) REVERT
+   block and one block per entry or view. TARGET_PART_RUNTIME writes only
    that runtime, without assembling or applying size limits to creation code.
    When OUT is NULL, performs the same validation without writing the hex line. */
 EvmBuild evm_build(const IrProgram *prog, const unsigned char (*pairs)[64], size_t count, TargetPart part,
@@ -44,5 +45,11 @@ EvmBuild evm_abi_line(const char *kind, const char *name, const IrScalar *types,
 /* The ABI type name of a scalar: Nat uint64, Flag bool, U256 uint256, Addr
    address (C-K4-6). The JSON ABI uses it (Q-K4-3). */
 const char *evm_abi_type(IrScalar s);
+
+/* Conservative upper bound on the EVM execution gas of function INDEX of
+   PROGRAM (S4 U12, Q-S4-12). Covers the dispatcher head, selector chain up
+   to INDEX, entry prologue, body IR cost walk, memory expansion, and the
+   shared refusal block. */
+uint64_t evm_gas_bound(const IrProgram *prog, size_t index);
 
 #endif

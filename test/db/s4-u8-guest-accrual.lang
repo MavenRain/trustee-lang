@@ -1,0 +1,124 @@
+-- S4 U8: guest-mode universal accrual and custody Path laws committed via langc add (no --kit).
+def cumAdd : (g : Nat -> U256) -> (a : Nat) -> (b : Nat) ->
+  (m : Path Flag (u256Le (g a) (g b)) flagYes) ->
+  (w : U256AddFits (g a) (u256Sub (g b) (g a))) ->
+  Path U256 (u256Add (g a) (u256Sub (g b) (g a)) w) (g b) :=
+  fun (g : Nat -> U256) (a : Nat) (b : Nat)
+      (m : Path Flag (u256Le (g a) (g b)) flagYes)
+      (w : U256AddFits (g a) (u256Sub (g b) (g a))) =>
+    u256AddSubCancel (g a) (g b) m w
+
+def periodAdd : (h : PolicyHistory) -> (e : Engagement) -> (t1 : Nat) -> (t2 : Nat) ->
+  (m : Path Flag (u256Le (earnedAt h e t1) (earnedAt h e t2)) flagYes) ->
+  (w : U256AddFits (earnedAt h e t1) (earnedSpan h e t1 t2)) ->
+  Path Amount (u256Add (earnedAt h e t1) (earnedSpan h e t1 t2) w) (earnedAt h e t2) :=
+  fun (h : PolicyHistory) (e : Engagement) (t1 : Nat) (t2 : Nat)
+      (m : Path Flag (u256Le (earnedAt h e t1) (earnedAt h e t2)) flagYes)
+      (w : U256AddFits (earnedAt h e t1) (earnedSpan h e t1 t2)) =>
+    cumAdd (fun (x : Nat) => earnedAt h e x) t1 t2 m w
+
+def segTermMono : (num : U256) -> (k1 : U256) -> (k2 : U256) -> (nz : NonZero U256) ->
+  (e : Path Flag (u256Le k1 k2) flagYes) ->
+  (w1 : U256MulFits num k1) -> (w2 : U256MulFits num k2) ->
+  Path Flag (u256Le (u256Div (u256Mul num k1 w1) nz) (u256Div (u256Mul num k2 w2) nz)) flagYes :=
+  fun (num : U256) (k1 : U256) (k2 : U256) (nz : NonZero U256)
+      (e : Path Flag (u256Le k1 k2) flagYes)
+      (w1 : U256MulFits num k1) (w2 : U256MulFits num k2) =>
+    u256MulDivMono num k1 k2 nz e w1 w2
+
+def accrualEqPull : (r : Rate) -> (w : Window) -> (p : Flag) -> (d : Dispute) ->
+  (e : Engagement) -> (ti : Nat) -> (hi : Nat) -> (t : Nat) ->
+  Path Amount
+    (entryAccrual (policy r w (auth push p) d) e ti hi t)
+    (entryAccrual (policy r w (auth pullI p) d) e ti hi t) :=
+  fun (r : Rate) (w : Window) (p : Flag) (d : Dispute)
+      (e : Engagement) (ti : Nat) (hi : Nat) (t : Nat) => refl
+
+def accrualEqStream : (r : Rate) -> (w : Window) -> (p : Flag) -> (d : Dispute) ->
+  (e : Engagement) -> (ti : Nat) -> (hi : Nat) -> (t : Nat) ->
+  Path Amount
+    (entryAccrual (policy r w (auth push p) d) e ti hi t)
+    (entryAccrual (policy r w (auth stream p) d) e ti hi t) :=
+  fun (r : Rate) (w : Window) (p : Flag) (d : Dispute)
+      (e : Engagement) (ti : Nat) (hi : Nat) (t : Nat) => refl
+
+def settleEqPull : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  Path Amount (settleAmount push f e wd) (settleAmount pullI f e wd) :=
+  fun (f : Amount) (e : Amount) (wd : Amount) => refl
+
+def settleEqStream : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  Path Amount (settleAmount push f e wd) (settleAmount stream f e wd) :=
+  fun (f : Amount) (e : Amount) (wd : Amount) => refl
+
+def recLeFunded : (f : Amount) -> (e : Amount) ->
+  Path Flag (u256Le (u256Min f e) f) flagYes :=
+  fun (f : Amount) (e : Amount) => u256MinLeft f e
+
+def recLeEarned : (f : Amount) -> (e : Amount) ->
+  Path Flag (u256Le (u256Min f e) e) flagYes :=
+  fun (f : Amount) (e : Amount) =>
+    trans Flag (u256Le (u256Min f e) e) (u256Le (u256Min e f) e) flagYes
+      (cong (fun (x : U256) => u256Le x e) (u256MinComm f e))
+      (u256MinLeft e f)
+
+def settleW : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  (m : Path Flag (u256Le wd (u256Min f e)) flagYes) ->
+  (w : U256AddFits wd (u256Sub (u256Min f e) wd)) ->
+  Path Amount (u256Add wd (u256Sub (u256Min f e) wd) w) (u256Min f e) :=
+  fun (f : Amount) (e : Amount) (wd : Amount)
+      (m : Path Flag (u256Le wd (u256Min f e)) flagYes)
+      (w : U256AddFits wd (u256Sub (u256Min f e) wd)) =>
+    u256AddSubCancel wd (u256Min f e) m w
+
+def wdLeFunded : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  (m : Path Flag (u256Le wd (u256Min f e)) flagYes) ->
+  (w : U256AddFits wd (u256Sub (u256Min f e) wd)) ->
+  Path Flag (u256Le (u256Add wd (u256Sub (u256Min f e) wd) w) f) flagYes :=
+  fun (f : Amount) (e : Amount) (wd : Amount)
+      (m : Path Flag (u256Le wd (u256Min f e)) flagYes)
+      (w : U256AddFits wd (u256Sub (u256Min f e) wd)) =>
+    trans Flag
+      (u256Le (u256Add wd (u256Sub (u256Min f e) wd) w) f)
+      (u256Le (u256Min f e) f)
+      flagYes
+      (cong (fun (x : U256) => u256Le x f) (settleW f e wd m w))
+      (recLeFunded f e)
+
+def wdLeEarned : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  (m : Path Flag (u256Le wd (u256Min f e)) flagYes) ->
+  (w : U256AddFits wd (u256Sub (u256Min f e) wd)) ->
+  Path Flag (u256Le (u256Add wd (u256Sub (u256Min f e) wd) w) e) flagYes :=
+  fun (f : Amount) (e : Amount) (wd : Amount)
+      (m : Path Flag (u256Le wd (u256Min f e)) flagYes)
+      (w : U256AddFits wd (u256Sub (u256Min f e) wd)) =>
+    trans Flag
+      (u256Le (u256Add wd (u256Sub (u256Min f e) wd) w) e)
+      (u256Le (u256Min f e) e)
+      flagYes
+      (cong (fun (x : U256) => u256Le x e) (settleW f e wd m w))
+      (recLeEarned f e)
+
+def balanceIsUnearned : (f : Amount) -> (e : Amount) -> (wd : Amount) ->
+  (m : Path Flag (u256Le wd (u256Min f e)) flagYes) ->
+  (w : U256AddFits wd (u256Sub (u256Min f e) wd)) ->
+  Path Amount (u256Sub f (u256Add wd (u256Sub (u256Min f e) wd) w)) (u256Sub f (u256Min f e)) :=
+  fun (f : Amount) (e : Amount) (wd : Amount)
+      (m : Path Flag (u256Le wd (u256Min f e)) flagYes)
+      (w : U256AddFits wd (u256Sub (u256Min f e) wd)) =>
+    cong (fun (x : U256) => u256Sub f x) (settleW f e wd m w)
+
+def firmLeResidual : (u : Amount) -> (v : Nat) ->
+  Path Flag (u256Le (disputeFirm u v) u) flagYes :=
+  fun (u : Amount) (v : Nat) =>
+    trans Flag
+      (u256Le (u256Min (disputeFirmRaw u v) u) u)
+      (u256Le (u256Min u (disputeFirmRaw u v)) u)
+      flagYes
+      (cong (fun (x : U256) => u256Le x u) (u256MinComm (disputeFirmRaw u v) u))
+      (u256MinLeft u (disputeFirmRaw u v))
+
+def splitSum : (u : Amount) -> (v : Nat) ->
+  (w : U256AddFits (disputeFirm u v) (disputeClient u v)) ->
+  Path Amount (u256Add (disputeFirm u v) (disputeClient u v) w) u :=
+  fun (u : Amount) (v : Nat) (w : U256AddFits (disputeFirm u v) (disputeClient u v)) =>
+    u256AddSubCancel (disputeFirm u v) u (firmLeResidual u v) w

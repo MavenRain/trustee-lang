@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "front/check.h"
+#include "front/contract.h"
 #include "front/lexer.h"
 #include "front/parser.h"
 
@@ -486,11 +487,11 @@ int main(void) {
                "def brLaw : Path Lab (brHere Lab (brNext Lab brAll l1)) l1 := refl", NULL);
   ok &= normal_roundtrip("Nat -> (A : Type 0) -> A -> A",
     "fun (i0 : Nat) (A : Type 0) (a : A) => transp (fun (i : I) => A) (~i1) a");
-  /* Guest mode (orbit-lang S3): a program with no kit name checks, and a Nat
-     literal is a kit item. The second row passes in kit mode only if the mode
-     is wrong. */
+  /* Guest mode (S4 U2, Q-S4-2): words, literals, fits ops and maps are guest;
+     Fin stays internal (REFUSE_KIT). */
   ok &= guest("def keep : Sum Unit Unit -> Sum Unit Unit := fun c => c", NULL);
-  ok &= guest("def three : Nat := 3", "REFUSE_KIT");
+  ok &= guest("def three : Nat := 3", NULL);
+  ok &= guest("def badFin : Type 0 := Fin 2", "REFUSE_KIT");
   /* S1-9 / Q-S2-5: Nat and U256 Fits proofs, NonZero divisors, REFUSE_TIME. */
   ok &= domain("def okAdd : Path Nat (natAdd 2 3 fits) 5 := refl\n"
                "def okMul : Path Nat (natMul 3 4 fits) 12 := refl", NULL);
@@ -528,7 +529,52 @@ int main(void) {
   ok &= domain("def badUDivZero : U256 := u256Div 9u 0u", "REFUSE_PARTIAL");
   ok &= guest("def now : Unit := unit", "REFUSE_TIME");
   ok &= guest("def badTime : Unit := now", "REFUSE_TIME");
-  ok &= guest("def badKitFits : Unit := unit\ndef badKit : Option (AddFits 1 2) := addFits 1 2", "REFUSE_KIT");
+  ok &= guest("def okGuestFits : Unit := unit\ndef okFits : Option (AddFits 1 2) := addFits 1 2", NULL);
+  /* S4 U2: Bytes32 carrier, Refusal C table codes (16 + i), exhaustive match, guest List guard. */
+  ok &= guest("def d : Bytes32 := 0x0000000000000000000000000000000000000000000000000000000000000001\n"
+              "def eqOk : Path Flag (bytes32Eq d d) flagYes := refl\n"
+              "def neOk : Path Flag (bytes32Eq d 0x0000000000000000000000000000000000000000000000000000000000000002) flagNo := refl", NULL);
+  ok &= guest("def badBytes : U256 := 0x0000000000000000000000000000000000000000000000000000000000000001", "TYPE_MISMATCH");
+  ok &= guest("def badAddr : Addr := 0x0000000000000000000000000000000000000000000000000000000000000001", "TYPE_MISMATCH");
+  ok &= guest("def badList : List Unit := nil", "REFUSE_CELL");
+  ok &= guest("def okWordList : List Nat := cons 1 nil", NULL);
+  ok &= guest("def refCode : Refusal -> Nat := fun (r : Refusal) => elim (fun (_ : Refusal) => Nat) 16 17 18 19 20 21 22 23 24 25 r\n"
+              "def refLaw0 : Path Nat (refCode refuseSegment) 16 := refl\n"
+              "def refLaw9 : Path Nat (refCode refuseAmend) 25 := refl", NULL);
+  ok &= guest("def badRef : Refusal -> Nat := fun (r : Refusal) => elim (fun (_ : Refusal) => Nat) 0 1 r", "TYPE_MISMATCH");
+  {
+    Arena arena;
+    Diag diag;
+    TokenList tokens = {0};
+    DeclList decls = {0};
+    Machine m;
+    const char *src = "def r0 : Refusal := refuseSegment\n";
+    uint32_t fam = UINT32_MAX;
+    uint32_t i;
+    int rok = REFUSAL_COUNT == 10u && refusal_code(REFUSAL_COUNT) == 0u && refusal_index("nope") == REFUSAL_COUNT;
+    arena_init(&arena, (size_t)1 << 20);
+    diag_init(&diag);
+    rok = rok && lex_source(&arena, "refusal-table", src, strlen(src), &tokens, &diag)
+      && parse_source(&arena, "refusal-table", ORIGIN_PROGRAM, &tokens, &decls, &diag)
+      && check_program(&arena, &decls, &m, &diag, CHECK_GUEST);
+    for (i = 0; rok && i < m.family_count; i++) {
+      if (strcmp(m.families[i].name, "Refusal") == 0)
+        fam = i;
+    }
+    rok = rok && fam < m.family_count && m.families[fam].ctor_count == REFUSAL_COUNT;
+    for (i = 0; rok && i < REFUSAL_COUNT; i++) {
+      uint32_t code = 0;
+      uint32_t ctor_inst = m.families[fam].first_ctor + i;
+      rok = rok && refusal_code(i) == 16u + i
+        && refusal_index(REFUSAL_NAMES[i]) == i
+        && refusal_ctor_code(&m, ctor_inst, &code)
+        && code == 16u + i;
+    }
+    if (!rok)
+      fprintf(stderr, "FAIL refusal table check\n");
+    ok &= rok;
+    arena_release(&arena);
+  }
   if (ok) puts("domain regressions: passed");
   return ok ? 0 : 1;
 }

@@ -1,0 +1,8 @@
+-- S4 U5: guest file using Time and universal Path proof committed via langc add (no --kit).
+state State := makeState (cursor : Time)
+def init : State := makeState (timeOf 1700000000)
+def bump : (env : Env) -> (s : State) -> (dt : Time) -> Option (Prod State (List Out)) :=
+  fun (env : Env) (s : State) (dt : Time) =>
+    some (pair (makeState (timeAdd (cursor s) dt)) nil)
+def zeroLaw : (t : Time) -> Path Time (timeAdd t tzero) t :=
+  fun (t : Time) => fun (i : I) => t

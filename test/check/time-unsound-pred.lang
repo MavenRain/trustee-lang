@@ -1,0 +1,4 @@
+-- PATH_END: Time does not saturate at UINT64_MAX, so predSucc tmax cannot forge flagNo = flagYes.
+def tmax : Time := timeOf 18446744073709551615
+def predSucc : (t : Time) -> Path Time (timePred (tsucc t)) t := fun (t : Time) => refl
+def bad : Path Flag flagNo flagYes := cong (fun (x : Time) => timeEq x tmax) (predSucc tmax)
