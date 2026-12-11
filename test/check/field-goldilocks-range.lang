@@ -1,0 +1,1 @@
+def k3GlRange : F Goldilocks := 0xffffffff00000001

@@ -192,8 +192,8 @@ int main(void) {
                "family V : N -> Type 0 := nilV : V zero | consV (vLen : N) (tailV : V vLen) : V (succ vLen)\n"
                "def bad : (n : N) -> V n -> N := fun n v => "
                "elim (fun k => fun (t : N) => N) zero (fun k t ih => succ ih) v", "TYPE_MISMATCH");
-  ok &= domain("family F := makeF [ i1 -> missing ]", "DOMAIN_FAMILY");
-  ok &= domain("family F := makeF [ ]", "DOMAIN_FAMILY");
+  ok &= domain("family Fam := makeF [ i1 -> missing ]", "DOMAIN_FAMILY");
+  ok &= domain("family Fam := makeF [ ]", "DOMAIN_FAMILY");
   /* A path constructor's fields are not record projections: projection
      would discard its boundary at a neutral interval. */
   ok &= domain("family Only := arc (arcFrom : Only) (arcTo : Only) (i : I) "
@@ -265,9 +265,9 @@ int main(void) {
                "def result : Path Nat 7 7 := fun (i : I) => "
                "fold Nat Unit (fun x y p => elim (fun (u : Unit) => Nat) 7 (p @ i)) unit (box item item refl)", NULL);
   /* Every sort's cases must use the scrutinee's parameter telescope. */
-  ok &= domain("family F (m : Flag) := makeF (fValue : Nat) and G (n : Nat) := makeG\n"
+  ok &= domain("family Fam (m : Flag) := makeF (fValue : Nat) and G (n : Nat) := makeG\n"
                "def result : Unit := fold Unit Unit (fun x => unit) unit (makeG 7)", "TYPE_MISMATCH");
-  ok &= domain("family F (m : Nat) := makeF (fValue : Nat) and G := makeG\n"
+  ok &= domain("family Fam (m : Nat) := makeF (fValue : Nat) and G := makeG\n"
                "def result : Unit := fold Unit Unit (fun x => unit) unit makeG", "TYPE_MISMATCH");
   ok &= domain("family L (n : Nat) (e : Path Nat n n) := leftL (lValue : Nat) "
                "and R (n : Nat) (e : Path Nat n n) := rightR (rLeft : L n e)\n"
@@ -281,9 +281,9 @@ int main(void) {
                "def small : Type 0 := Low", "TYPE_MISMATCH");
   ok &= domain("family Low := low (high : High) and High := highCtor (big : Type 0)\n"
                "def large : Type 1 := Low", NULL);
-  ok &= domain("family F : ((G : Type 0) -> G -> G) -> Type 0 := "
-               "mk (x : (T : Type 0) -> T -> T) : F x and G := g", NULL);
-  ok &= domain("family F (G : Nat) : Path Nat G G -> Type 0 := mk (x : Path Nat G G) : F G x and G := g", NULL);
+  ok &= domain("family Fam : ((G : Type 0) -> G -> G) -> Type 0 := "
+               "mk (x : (T : Type 0) -> T -> T) : Fam x and G := g", NULL);
+  ok &= domain("family Fam (G : Nat) : Path Nat G G -> Type 0 := mk (x : Path Nat G G) : Fam G x and G := g", NULL);
   ok &= domain("state State : Nat -> Type 0 := st (counter : Nat) : State counter", "REFUSE_STATE");
   ok &= domain("family U := u\n"
                "family T := pt (value : Nat) | arc (i : I) "
@@ -350,10 +350,10 @@ int main(void) {
      even when a separate constructor already gives the one generator (rule R1). */
   ok &= domain("family ExtraField (A : Type 0) := efEta (efValue : A) "
                "| efCons (efHead : A) (efTail : ExtraField A)", "REFUSE_CELL");
-  ok &= domain("family F := makeF (field : Nat) (field : Flag)", "REFUSE_NAME");
-  ok &= domain("family F := makeF (makeF : Nat)", "REFUSE_NAME");
-  ok &= domain("family F := makeF (firstField : Nat) (secondField : Flag)", NULL);
-  ok &= domain("family F := a (field : Nat) | b (field : Nat)", "REFUSE_NAME");
+  ok &= domain("family Fam := makeF (field : Nat) (field : Flag)", "REFUSE_NAME");
+  ok &= domain("family Fam := makeF (makeF : Nat)", "REFUSE_NAME");
+  ok &= domain("family Fam := makeF (firstField : Nat) (secondField : Flag)", NULL);
+  ok &= domain("family Fam := a (field : Nat) | b (field : Nat)", "REFUSE_NAME");
   ok &= domain("def s : Sum Nat Nat := inl 7\ndef bad : Sum Flag Nat := bind s (fun x => inr x)", "TYPE_MISMATCH");
   ok &= domain("family Lot (n : Nat) := makeLot (amount : Nat)\n"
                "def s : Sum Nat Nat := inl 0\n"

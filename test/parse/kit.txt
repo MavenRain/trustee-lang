@@ -1,4 +1,3 @@
-addr-digits.lang
 bad-char.lang
 dangling-at.lang
 deep.lang

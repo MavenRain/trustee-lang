@@ -1,0 +1,48 @@
+-- S6 U2 guest surface: Bool, U32, U64, fits, and NonZero.
+def bNot : Bool := boolNot true
+def bAnd : Bool := boolAnd true false
+def bOr : Bool := boolOr false true
+def bXor : Bool := boolXor true false
+def bEq : Bool := boolEq false false
+def bIf : Bool := boolIf false true false
+
+def u32Sum : U32 := u32Add 0x10 0x20 fits
+def u32Prod : U32 := u32Mul 0x06 0x07 fits
+def u32EqT : Bool := u32Eq 0x2a 42
+def u32Wide : U64 := u32ToU64 0xffffffff
+def u32Nz0 : Option (NonZero U32) := nonZero 0
+def u32Nz1 : Option (NonZero U32) := nonZero 0x07
+def u32FitsNone : Option (U32AddFits 4294967295 1) := u32AddFits 4294967295 1
+def u32MulFitsSome : Option (U32MulFits 0x10 0x10) := u32MulFits 0x10 0x10
+
+def u64Sum : U64 := u64Add 0x100000000 0x20 fits
+def u64FitsNone : Option (U64AddFits 0xffffffffffffffff 1) := u64AddFits 0xffffffffffffffff 1
+def u64NzEq : Bool := option false (fun (x : NonZero U64) => u64Eq (nonZeroValue x) 4294967297) (nonZero (u64Add 0x100000000 1 fits))
+
+-- S6 U3 guest surface: FieldId, BN254, Goldilocks, F, NonZero (F p), Stmt, Witness, Proof, zkProve.
+def fBnAdd : F BN254 := fAdd BN254 0x05 7
+def fBnSub : F BN254 := fSub BN254 0x0 1
+def fBnMul : F BN254 := fMul BN254 0x06 7
+def fBnNeg : F BN254 := fNeg BN254 1
+def fBnInv : F BN254 := fInv BN254 0x02
+def fBnEqT : Bool := fEq BN254 (fMul BN254 2 fBnInv) (fOne BN254)
+def fBnFrom : F BN254 := fFromU64 BN254 42
+
+def fGlAdd : F Goldilocks := fAdd Goldilocks 0x05 7
+def fGlSub : F Goldilocks := fSub Goldilocks 1 2
+def fGlMul : F Goldilocks := fMul Goldilocks 0x06 7
+def fGlNeg : F Goldilocks := fNeg Goldilocks 1
+def fGlInv : F Goldilocks := fInv Goldilocks 0x02
+def fGlEqT : Bool := fEq Goldilocks (fAdd Goldilocks (fMul Goldilocks 2 fGlInv) (fZero Goldilocks)) (fOne Goldilocks)
+def fGlFrom : F Goldilocks := fFromU64 Goldilocks 0xffffffffffffffff
+
+def fBnNz0 : Option (NonZero (F BN254)) := nonZero (fZero BN254)
+def fGlNz1 : Option (NonZero (F Goldilocks)) := nonZero 0x07
+def fNzPair : Prod (Option (NonZero (F BN254))) (Option (NonZero (F Goldilocks))) := pair fBnNz0 fGlNz1
+
+def zkStmt : Stmt (F BN254) := mkStmt (F BN254) 0x2a
+def zkWit : Witness (Prod (F BN254) (F BN254)) := mkWitness (Prod (F BN254) (F BN254)) (pair 0x06 7)
+def zkPub : F BN254 := stmtPub (F BN254) zkStmt
+def zkGot : F BN254 := first (witnessVal (Prod (F BN254) (F BN254)) zkWit)
+def zkRel : F BN254 -> Prod (F BN254) (F BN254) -> Type 0 := fun (p : F BN254) => fun (w : Prod (F BN254) (F BN254)) => Path Bool (fEq BN254 (fMul BN254 (first w) (second w)) p) true
+def zkPf : Proof := zkProve (F BN254) (Prod (F BN254) (F BN254)) zkRel zkStmt zkWit refl

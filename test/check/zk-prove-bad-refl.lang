@@ -1,0 +1,1 @@
+def k3BadRefl : Proof := zkProve (F BN254) (F BN254) (fun (p : F BN254) => fun (w : F BN254) => Path Bool (fEq BN254 (fMul BN254 w w) p) true) (mkStmt (F BN254) 10) (mkWitness (F BN254) 3) refl

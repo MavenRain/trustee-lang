@@ -1,0 +1,1 @@
+def k2BoolIfBad : Bool := boolIf true true flagYes

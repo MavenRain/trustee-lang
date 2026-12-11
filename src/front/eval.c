@@ -1,5 +1,6 @@
 /* The evaluator, the conversion test, quote and the printer (see
    front/core.h). SHARED by the tcc kits. */
+#include "base/field.h"
 #include "front/core.h"
 
 #include <string.h>
@@ -37,7 +38,24 @@ static const char *const OP_NAMES[] = {
   [OP_U256_ADD_FITS] = "U256AddFits", [OP_U256_MUL_FITS] = "U256MulFits",
   [OP_U256_ADD_FITS_OF] = "u256AddFits", [OP_U256_MUL_FITS_OF] = "u256MulFits",
   [OP_TIME_OP] = "?",
-  [OP_U256_LAW] = "?"
+  [OP_U256_LAW] = "?",
+  [OP_BOOL] = "Bool", [OP_TRUE] = "true", [OP_FALSE] = "false",
+  [OP_BOOL_IF] = "boolIf", [OP_BOOL_NOT] = "boolNot",
+  [OP_BOOL_AND] = "boolAnd", [OP_BOOL_OR] = "boolOr",
+  [OP_BOOL_XOR] = "boolXor", [OP_BOOL_EQ] = "boolEq",
+  [OP_U32] = "U32", [OP_U32_ADD] = "u32Add", [OP_U32_MUL] = "u32Mul",
+  [OP_U32_EQ] = "u32Eq", [OP_U32_TO_U64] = "u32ToU64",
+  [OP_U32_ADD_FITS] = "U32AddFits", [OP_U32_MUL_FITS] = "U32MulFits",
+  [OP_U32_ADD_FITS_OF] = "u32AddFits", [OP_U32_MUL_FITS_OF] = "u32MulFits",
+  [OP_U64] = "U64", [OP_U64_ADD] = "u64Add", [OP_U64_EQ] = "u64Eq",
+  [OP_U64_ADD_FITS] = "U64AddFits", [OP_U64_ADD_FITS_OF] = "u64AddFits",
+  [OP_FIELD_ID] = "FieldId", [OP_FIELD_BN254] = "BN254", [OP_FIELD_GOLDILOCKS] = "Goldilocks",
+  [OP_F] = "F", [OP_F_VAL] = "fVal", [OP_F_ZERO] = "fZero", [OP_F_ONE] = "fOne",
+  [OP_F_ADD] = "fAdd", [OP_F_SUB] = "fSub", [OP_F_MUL] = "fMul", [OP_F_NEG] = "fNeg",
+  [OP_F_INV] = "fInv", [OP_F_EQ] = "fEq", [OP_F_FROM_U64] = "fFromU64",
+  [OP_STMT] = "Stmt", [OP_STMT_VAL] = "mkStmt", [OP_STMT_PUB] = "stmtPub",
+  [OP_ZK_WITNESS] = "Witness", [OP_WITNESS_VAL] = "mkWitness", [OP_WITNESS_GET] = "witnessVal",
+  [OP_PROOF] = "Proof", [OP_ZK_PROVE] = "zkProve"
 };
 
 static const char *const TIME_OP_NAMES[TIME_OP_COUNT] = {
@@ -135,7 +153,21 @@ static const unsigned char OP_ARITY[] = {
   [OP_ADD_FITS] = 2, [OP_MUL_FITS] = 2, [OP_FITS] = 0, [OP_ADD_FITS_OF] = 2,
   [OP_MUL_FITS_OF] = 2, [OP_NAT_MUL] = 3,
   [OP_U256_ADD_FITS] = 2, [OP_U256_MUL_FITS] = 2, [OP_U256_ADD_FITS_OF] = 2,
-  [OP_U256_MUL_FITS_OF] = 2, [OP_TIME_OP] = VARIES, [OP_U256_LAW] = VARIES
+  [OP_U256_MUL_FITS_OF] = 2, [OP_TIME_OP] = VARIES, [OP_U256_LAW] = VARIES,
+  [OP_BOOL] = 0, [OP_TRUE] = 0, [OP_FALSE] = 0, [OP_BOOL_IF] = 3,
+  [OP_BOOL_NOT] = 1, [OP_BOOL_AND] = 2, [OP_BOOL_OR] = 2,
+  [OP_BOOL_XOR] = 2, [OP_BOOL_EQ] = 2,
+  [OP_U32] = 0, [OP_U32_ADD] = 3, [OP_U32_MUL] = 3, [OP_U32_EQ] = 2,
+  [OP_U32_TO_U64] = 1, [OP_U32_ADD_FITS] = 2, [OP_U32_MUL_FITS] = 2,
+  [OP_U32_ADD_FITS_OF] = 2, [OP_U32_MUL_FITS_OF] = 2,
+  [OP_U64] = 0, [OP_U64_ADD] = 3, [OP_U64_EQ] = 2,
+  [OP_U64_ADD_FITS] = 2, [OP_U64_ADD_FITS_OF] = 2,
+  [OP_FIELD_ID] = 0, [OP_FIELD_BN254] = 0, [OP_FIELD_GOLDILOCKS] = 0, [OP_F] = 1, [OP_F_VAL] = 5,
+  [OP_F_ZERO] = 1, [OP_F_ONE] = 1, [OP_F_ADD] = 3, [OP_F_SUB] = 3, [OP_F_MUL] = 3,
+  [OP_F_NEG] = 2, [OP_F_INV] = 2, [OP_F_EQ] = 3, [OP_F_FROM_U64] = 2,
+  [OP_STMT] = 1, [OP_STMT_VAL] = 2, [OP_STMT_PUB] = 2,
+  [OP_ZK_WITNESS] = 1, [OP_WITNESS_VAL] = 2, [OP_WITNESS_GET] = 2,
+  [OP_PROOF] = 0, [OP_ZK_PROVE] = 6
 };
 
 typedef enum {
@@ -537,6 +569,10 @@ static const Value *constant(Machine *m, Op op) {
 
 static const Value *flag(Machine *m, int yes) {
   return constant(m, yes ? OP_FLAG_YES : OP_FLAG_NO);
+}
+
+static const Value *bool_val(Machine *m, int yes) {
+  return constant(m, yes ? OP_TRUE : OP_FALSE);
 }
 
 const Value *val_arrow(Machine *m, const Value *dom, const Value *cod) {
@@ -1464,29 +1500,40 @@ static int nat_fits(int add, uint64_t x, uint64_t y) {
   return add ? x + y >= x : x == 0 || y <= UINT64_MAX / x;
 }
 
-/* natAdd a b w and natMul a b w (notary S2, Q-S2-6 (b)): the Nat result. w
-   is the evidence that the result fits, so an open w stays stuck. The
-   checker gives the closed value fits only when the result fits. */
+static int u32_fits(int add, uint64_t x, uint64_t y) {
+  if (x > UINT32_MAX || y > UINT32_MAX)
+    return 0;
+  return add ? x + y <= UINT32_MAX : x * y <= UINT32_MAX;
+}
+
+/* natAdd/natMul, u32Add/u32Mul and u64Add (notary S2, Q-S2-6 (b), S6 U2):
+   w is the evidence that the result fits, so an open w stays stuck. */
 static const Value *nat_arith(Machine *m, Op op, const Value *const *a, uint32_t n) {
   const Value *out;
   uint64_t x = 0;
   uint64_t y = 0;
+  int add = op == OP_NAT_ADD || op == OP_U32_ADD || op == OP_U64_ADD;
+  int is_u32 = op == OP_U32_ADD || op == OP_U32_MUL;
   if (!nat_args(m, op, a, n, &x, &y, &out) || blocked(m, a[2], op, 0, 0, a, n, &out))
     return out;
-  if (!val_is(a[2], OP_FITS) || !nat_fits(op == OP_NAT_ADD, x, y))
-    return internal(m, "a natAdd or natMul with evidence that does not hold");
-  return val_nat(m, op == OP_NAT_ADD ? x + y : x * y);
+  if (!val_is(a[2], OP_FITS) || !(is_u32 ? u32_fits(add, x, y) : nat_fits(add, x, y)))
+    return internal(m, "a checked add or mul with evidence that does not hold");
+  return val_nat(m, add ? x + y : x * y);
 }
 
-/* addFits a b and mulFits a b (notary S2): some fits when the result is at
-   most 2^64 - 1, else none. */
+/* addFits/mulFits, u32AddFits/u32MulFits and u64AddFits: some fits when
+   the result fits in the word type, else none. */
 static const Value *fits_of(Machine *m, Op op, const Value *const *a, uint32_t n) {
   const Value *out;
   uint64_t x = 0;
   uint64_t y = 0;
+  int add = op == OP_ADD_FITS_OF || op == OP_U32_ADD_FITS_OF || op == OP_U64_ADD_FITS_OF;
+  int is_u32 = op == OP_U32_ADD_FITS_OF || op == OP_U32_MUL_FITS_OF;
+  int ok;
   if (!nat_args(m, op, a, n, &x, &y, &out))
     return out;
-  return nat_fits(op == OP_ADD_FITS_OF, x, y) ? make(m, VAL_OP, OP_SOME, 0, 1, constant(m, OP_FITS), NULL, NULL) : constant(m, OP_NONE);
+  ok = is_u32 ? u32_fits(add, x, y) : nat_fits(add, x, y);
+  return ok ? make(m, VAL_OP, OP_SOME, 0, 1, constant(m, OP_FITS), NULL, NULL) : constant(m, OP_NONE);
 }
 
 /* len A X: the op count of the FreeMon value
@@ -1581,8 +1628,29 @@ static const Value *nat_divmod(Machine *m, Op op, const Value *const *a, uint32_
   return val_nat(m, op == OP_NAT_DIV ? x / y : x % y);
 }
 
-/* nonZero x (S3; U256 too, Q-S2-5): some x when x is not 0, else none.
-   The NonZero value is the base value. */
+/* S6 U3: a canonical fVal [p, w0, w1, w2, w3] (4 little-endian 64-bit limbs). */
+static int f_val_ok(const Value *v) {
+  uint32_t i;
+  if (!val_is(v, OP_F_VAL) || v->argc != 5u)
+    return 0;
+  for (i = 1u; i < 5u; i++) {
+    if (v->args[i]->kind != VAL_NAT)
+      return 0;
+  }
+  if (val_is(v->args[0], OP_FIELD_BN254)) {
+    uint64_t w[4];
+    Fe fe;
+    for (i = 0; i < 4u; i++)
+      w[i] = v->args[1u + i]->nat;
+    return fr_from_u64x4(&fe, w);
+  }
+  if (val_is(v->args[0], OP_FIELD_GOLDILOCKS))
+    return v->args[1]->nat < FG_MODULUS && v->args[2]->nat == 0u && v->args[3]->nat == 0u && v->args[4]->nat == 0u;
+  return 0;
+}
+
+/* nonZero x (S3; U256, Q-S2-5; U32/U64, S6 U2): some x when x is not 0,
+   else none. The NonZero value is the base value. */
 static const Value *nonzero_of(Machine *m, const Value *const *a, uint32_t n) {
   const Value *out;
   if (blocked(m, a[0], OP_NONZERO_OF, 0, 0, a, n, &out))
@@ -1591,7 +1659,11 @@ static const Value *nonzero_of(Machine *m, const Value *const *a, uint32_t n) {
     return (a[0]->word->limb[0] | a[0]->word->limb[1] | a[0]->word->limb[2] | a[0]->word->limb[3]) == 0 ? constant(m, OP_NONE) : make(m, VAL_OP, OP_SOME, 0, 1, a[0], NULL, NULL);
   if (a[0]->kind == VAL_NAT)
     return a[0]->nat == 0 ? constant(m, OP_NONE) : make(m, VAL_OP, OP_SOME, 0, 1, a[0], NULL, NULL);
-  return internal(m, "nonZero on a value that is not a Nat or a U256");
+  if (f_val_ok(a[0])) {
+    int z = a[0]->args[1]->nat == 0u && a[0]->args[2]->nat == 0u && a[0]->args[3]->nat == 0u && a[0]->args[4]->nat == 0u;
+    return z ? constant(m, OP_NONE) : make(m, VAL_OP, OP_SOME, 0, 1, a[0], NULL, NULL);
+  }
+  return internal(m, "nonZero on a value that is not a Nat, U256, U32, U64 or F p");
 }
 
 /* nonZeroValue x (S3): the base value. An open x stays stuck. */
@@ -1762,6 +1834,219 @@ static const Value *reduce_flag_if(Machine *m, const Value *const *a, uint32_t n
   if (val_is(a[0], OP_FLAG_NO))
     return a[2];
   return internal(m, "a flagIf of a value that is not a Flag");
+}
+
+static int bool_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t i, int *b, const Value **out) {
+  if (blocked(m, a[i], op, 0, 0, a, n, out))
+    return 0;
+  if (val_is(a[i], OP_TRUE)) {
+    *b = 1;
+    return 1;
+  }
+  if (val_is(a[i], OP_FALSE)) {
+    *b = 0;
+    return 1;
+  }
+  *out = internal(m, "a Bool operation on a value that is not a Bool");
+  return 0;
+}
+
+static const Value *reduce_bool_if(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  int b = 0;
+  if (!bool_arg(m, OP_BOOL_IF, a, n, 0, &b, &out))
+    return out;
+  return b ? a[1] : a[2];
+}
+
+static const Value *reduce_bool_not(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  int b = 0;
+  if (!bool_arg(m, OP_BOOL_NOT, a, n, 0, &b, &out))
+    return out;
+  return bool_val(m, !b);
+}
+
+static const Value *reduce_bool_bin(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  int x = 0;
+  int y = 0;
+  if (!bool_arg(m, op, a, n, 0, &x, &out) || !bool_arg(m, op, a, n, 1, &y, &out))
+    return out;
+  if (op == OP_BOOL_AND)
+    return bool_val(m, x && y);
+  if (op == OP_BOOL_OR)
+    return bool_val(m, x || y);
+  if (op == OP_BOOL_XOR)
+    return bool_val(m, x != y);
+  return bool_val(m, x == y);
+}
+
+static const Value *word_eq(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  uint64_t x = 0;
+  uint64_t y = 0;
+  if (!nat_args(m, op, a, n, &x, &y, &out))
+    return out;
+  if (op == OP_U32_EQ && (x > UINT32_MAX || y > UINT32_MAX))
+    return internal(m, "a U32 comparison on a value above 2^32 - 1");
+  return bool_val(m, x == y);
+}
+
+/* S6 U3: field operations on BN254 Fr and Goldilocks (src/base/field.h). */
+static const Value *f_make(Machine *m, Op pid, const uint64_t w[4]) {
+  const Value *fm_args[5];
+  fm_args[0] = constant(m, pid);
+  fm_args[1] = val_nat(m, w[0]);
+  fm_args[2] = val_nat(m, w[1]);
+  fm_args[3] = val_nat(m, w[2]);
+  fm_args[4] = val_nat(m, w[3]);
+  return val_op(m, VAL_OP, OP_F_VAL, 0, 0, fm_args, 5);
+}
+
+static int f_pid_arg(Machine *m, Op op, const Value *const *a, uint32_t n, Op *pid, const Value **out) {
+  if (blocked(m, a[0], op, 0, 0, a, n, out))
+    return 0;
+  if (!val_is(a[0], OP_FIELD_BN254) && !val_is(a[0], OP_FIELD_GOLDILOCKS)) {
+    *out = internal(m, "a Field operation on a value that is not a FieldId");
+    return 0;
+  }
+  *pid = a[0]->op;
+  return 1;
+}
+
+static int f_elem_arg(Machine *m, Op op, const Value *const *a, uint32_t n, uint32_t idx, Op pid, Fe *fr_out, uint64_t *fg_out, const Value **out) {
+  if (blocked(m, a[idx], op, 0, 0, a, n, out))
+    return 0;
+  if (!f_val_ok(a[idx]) || a[idx]->args[0]->op != pid) {
+    *out = internal(m, "a Field operation on a value that is not a canonical field element");
+    return 0;
+  }
+  if (pid == OP_FIELD_BN254) {
+    uint64_t w[4];
+    uint32_t i;
+    for (i = 0; i < 4u; i++)
+      w[i] = a[idx]->args[1u + i]->nat;
+    (void)fr_from_u64x4(fr_out, w);
+  } else {
+    *fg_out = a[idx]->args[1]->nat;
+  }
+  return 1;
+}
+
+static const Value *f_const(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint64_t w[4];
+  if (!f_pid_arg(m, op, a, n, &pid, &out))
+    return out;
+  w[0] = op == OP_F_ONE ? 1u : 0u;
+  w[1] = 0u;
+  w[2] = 0u;
+  w[3] = 0u;
+  return f_make(m, pid, w);
+}
+
+static const Value *f_bin(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  Fe fx;
+  Fe fy;
+  Fe fz;
+  uint64_t gx = 0;
+  uint64_t gy = 0;
+  uint64_t w[4] = {0u, 0u, 0u, 0u};
+  if (!f_pid_arg(m, op, a, n, &pid, &out))
+    return out;
+  if (!f_elem_arg(m, op, a, n, 1u, pid, &fx, &gx, &out) || !f_elem_arg(m, op, a, n, 2u, pid, &fy, &gy, &out))
+    return out;
+  if (pid == OP_FIELD_BN254) {
+    if (op == OP_F_ADD)
+      fr_add(&fz, &fx, &fy);
+    else if (op == OP_F_SUB)
+      fr_sub(&fz, &fx, &fy);
+    else
+      fr_mul(&fz, &fx, &fy);
+    fr_to_u64x4(w, &fz);
+  } else {
+    w[0] = op == OP_F_ADD ? fg_add(gx, gy) : op == OP_F_SUB ? fg_sub(gx, gy) : fg_mul(gx, gy);
+  }
+  return f_make(m, pid, w);
+}
+
+static const Value *f_un(Machine *m, Op op, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  Fe fx;
+  Fe fz;
+  uint64_t gx = 0;
+  uint64_t w[4] = {0u, 0u, 0u, 0u};
+  if (!f_pid_arg(m, op, a, n, &pid, &out))
+    return out;
+  if (!f_elem_arg(m, op, a, n, 1u, pid, &fx, &gx, &out))
+    return out;
+  if (pid == OP_FIELD_BN254) {
+    if (op == OP_F_NEG)
+      fr_neg(&fz, &fx);
+    else if (!fr_inv(&fz, &fx))
+      return internal(m, "fInv of zero");
+    fr_to_u64x4(w, &fz);
+  } else {
+    if (op == OP_F_NEG)
+      w[0] = fg_neg(gx);
+    else if (!fg_inv(&w[0], gx))
+      return internal(m, "fInv of zero");
+  }
+  return f_make(m, pid, w);
+}
+
+static const Value *f_eq_op(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  Fe fx;
+  Fe fy;
+  uint64_t gx = 0;
+  uint64_t gy = 0;
+  if (!f_pid_arg(m, OP_F_EQ, a, n, &pid, &out))
+    return out;
+  if (!f_elem_arg(m, OP_F_EQ, a, n, 1u, pid, &fx, &gx, &out) || !f_elem_arg(m, OP_F_EQ, a, n, 2u, pid, &fy, &gy, &out))
+    return out;
+  return bool_val(m, pid == OP_FIELD_BN254 ? fr_eq(&fx, &fy) : fg_eq(gx, gy));
+}
+
+static const Value *f_from_u64(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  Op pid = OP_FIELD_BN254;
+  uint64_t x = 0;
+  uint64_t w[4] = {0u, 0u, 0u, 0u};
+  if (!f_pid_arg(m, OP_F_FROM_U64, a, n, &pid, &out))
+    return out;
+  if (blocked(m, a[1], OP_F_FROM_U64, 0, 0, a, n, &out))
+    return out;
+  if (a[1]->kind != VAL_NAT)
+    return internal(m, "fFromU64 on a value that is not a U64");
+  x = a[1]->nat;
+  w[0] = pid == OP_FIELD_GOLDILOCKS ? fg_from_u64(x) : x;
+  return f_make(m, pid, w);
+}
+
+/* S6 U3: Stmt and Witness projection (stmtPub and witnessVal). */
+static const Value *zk_wrap_get(Machine *m, Op op, Op op_val, const Value *const *a, uint32_t n) {
+  const Value *out;
+  if (blocked(m, a[1], op, 0, 0, a, n, &out))
+    return out;
+  if (!val_is(a[1], op_val) || a[1]->argc != 2u)
+    return internal(m, "stmtPub or witnessVal on a non-wrapper value");
+  return a[1]->args[1];
+}
+
+static const Value *word_u32_to_u64(Machine *m, const Value *const *a, uint32_t n) {
+  const Value *out;
+  if (blocked(m, a[0], OP_U32_TO_U64, 0, 0, a, n, &out))
+    return out;
+  if (a[0]->kind != VAL_NAT || a[0]->nat > UINT32_MAX)
+    return internal(m, "u32ToU64 on a value that is not a U32");
+  return a[0];
 }
 
 static const Value *reduce_proj(Machine *m, uint32_t inst, uint32_t field, const Value *const *a, uint32_t n) {
@@ -2466,17 +2751,43 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_NAT: /* R27: a base former has no path structure */
   case OP_FIN:
   case OP_FLAG:
+  case OP_BOOL:
   case OP_UNIT:
   case OP_U256:
   case OP_ADDR:
   case OP_BYTES32:
   case OP_KMAP:
+  case OP_FIELD_ID:
+  case OP_F:
+  case OP_PROOF:
   case OP_NONZERO:
   case OP_ADD_FITS:
   case OP_MUL_FITS:
   case OP_U256_ADD_FITS:
   case OP_U256_MUL_FITS:
+  case OP_U32:
+  case OP_U64:
+  case OP_U32_ADD_FITS:
+  case OP_U32_MUL_FITS:
+  case OP_U64_ADD_FITS:
     return base;
+  case OP_STMT:
+  case OP_ZK_WITNESS: {
+    const Value *end;
+    const Value *payload;
+    Op ctor = head->op == OP_STMT ? OP_STMT_VAL : OP_WITNESS_VAL;
+    if (neutral)
+      break;
+    if (!val_is(base, ctor) || base->argc != 2u)
+      return not_typed(m);
+    end = line_former(m, line_at(m, line, val_iend(m, 1)), VAL_OP);
+    if (end == NULL)
+      return NULL;
+    if (!val_is(end, head->op) || end->argc != 1u)
+      return not_typed(m);
+    payload = transp_part(m, line, 0, phi, base->args[1]);
+    return make(m, VAL_OP, ctor, 0, 2, end->args[0], payload, NULL);
+  }
   case OP_PROD:
     if (neutral)
       break;
@@ -2574,6 +2885,23 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_FIN_CASE:
   case OP_GLUE_ELEM:
   case OP_UNGLUE:
+  case OP_FIELD_BN254:
+  case OP_FIELD_GOLDILOCKS:
+  case OP_F_VAL:
+  case OP_F_ZERO:
+  case OP_F_ONE:
+  case OP_F_ADD:
+  case OP_F_SUB:
+  case OP_F_MUL:
+  case OP_F_NEG:
+  case OP_F_INV:
+  case OP_F_EQ:
+  case OP_F_FROM_U64:
+  case OP_STMT_VAL:
+  case OP_STMT_PUB:
+  case OP_WITNESS_VAL:
+  case OP_WITNESS_GET:
+  case OP_ZK_PROVE:
   case OP_NONZERO_OF:
   case OP_NONZERO_VALUE:
   case OP_FITS:
@@ -2584,6 +2912,23 @@ static const Value *transp_data(Machine *m, const Value *head, const Value *line
   case OP_U256_MUL_FITS_OF:
   case OP_TIME_OP:
   case OP_U256_LAW:
+  case OP_TRUE:
+  case OP_FALSE:
+  case OP_BOOL_IF:
+  case OP_BOOL_NOT:
+  case OP_BOOL_AND:
+  case OP_BOOL_OR:
+  case OP_BOOL_XOR:
+  case OP_BOOL_EQ:
+  case OP_U32_ADD:
+  case OP_U32_MUL:
+  case OP_U32_EQ:
+  case OP_U32_TO_U64:
+  case OP_U32_ADD_FITS_OF:
+  case OP_U32_MUL_FITS_OF:
+  case OP_U64_ADD:
+  case OP_U64_EQ:
+  case OP_U64_ADD_FITS_OF:
     return internal(m, "a transport along a line that is not a type");
   }
   return transp_stuck(m, line, phi, base);
@@ -3612,12 +3957,31 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
   case OP_PACK:
   case OP_KMAP:
   case OP_KMAP_OF:
+  case OP_FIELD_ID:
+  case OP_FIELD_BN254:
+  case OP_FIELD_GOLDILOCKS:
+  case OP_F:
+  case OP_F_VAL:
+  case OP_STMT:
+  case OP_STMT_VAL:
+  case OP_ZK_WITNESS:
+  case OP_WITNESS_VAL:
+  case OP_PROOF:
+  case OP_ZK_PROVE:
   case OP_NONZERO:
   case OP_ADD_FITS:
   case OP_MUL_FITS:
   case OP_U256_ADD_FITS:
   case OP_U256_MUL_FITS:
   case OP_FITS:
+  case OP_BOOL:
+  case OP_TRUE:
+  case OP_FALSE:
+  case OP_U32:
+  case OP_U64:
+  case OP_U32_ADD_FITS:
+  case OP_U32_MUL_FITS:
+  case OP_U64_ADD_FITS:
     return val_op(m, VAL_OP, op, inst, field, a, n);
   case OP_CTOR:
     return reduce_ctor(m, inst, field, a, n);
@@ -3659,9 +4023,15 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
     return reduce_filter(m, inst, a, n);
   case OP_NAT_ADD:
   case OP_NAT_MUL:
+  case OP_U32_ADD:
+  case OP_U32_MUL:
+  case OP_U64_ADD:
     return nat_arith(m, op, a, n);
   case OP_ADD_FITS_OF:
   case OP_MUL_FITS_OF:
+  case OP_U32_ADD_FITS_OF:
+  case OP_U32_MUL_FITS_OF:
+  case OP_U64_ADD_FITS_OF:
     return fits_of(m, op, a, n);
   case OP_NAT_SUB:
     return nat_sub(m, a, n);
@@ -3698,6 +4068,24 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
   case OP_NAT_DIV:
   case OP_NAT_MOD:
     return nat_divmod(m, op, a, n);
+  case OP_F_ZERO:
+  case OP_F_ONE:
+    return f_const(m, op, a, n);
+  case OP_F_ADD:
+  case OP_F_SUB:
+  case OP_F_MUL:
+    return f_bin(m, op, a, n);
+  case OP_F_NEG:
+  case OP_F_INV:
+    return f_un(m, op, a, n);
+  case OP_F_EQ:
+    return f_eq_op(m, a, n);
+  case OP_F_FROM_U64:
+    return f_from_u64(m, a, n);
+  case OP_STMT_PUB:
+    return zk_wrap_get(m, OP_STMT_PUB, OP_STMT_VAL, a, n);
+  case OP_WITNESS_GET:
+    return zk_wrap_get(m, OP_WITNESS_GET, OP_WITNESS_VAL, a, n);
   case OP_NONZERO_OF:
     return nonzero_of(m, a, n);
   case OP_NONZERO_VALUE:
@@ -3706,6 +4094,20 @@ static const Value *reduce_op(Machine *m, Op op, uint32_t inst, uint32_t field, 
     return fm_len(m, a, n);
   case OP_FLAG_IF:
     return reduce_flag_if(m, a, n);
+  case OP_BOOL_IF:
+    return reduce_bool_if(m, a, n);
+  case OP_BOOL_NOT:
+    return reduce_bool_not(m, a, n);
+  case OP_BOOL_AND:
+  case OP_BOOL_OR:
+  case OP_BOOL_XOR:
+  case OP_BOOL_EQ:
+    return reduce_bool_bin(m, op, a, n);
+  case OP_U32_EQ:
+  case OP_U64_EQ:
+    return word_eq(m, op, a, n);
+  case OP_U32_TO_U64:
+    return word_u32_to_u64(m, a, n);
   case OP_PROJ:
     return reduce_proj(m, inst, field, a, n);
   case OP_TRANSP:
@@ -4589,6 +4991,28 @@ static void print_kmap(Printer *p, const Value *v, int atom) {
 
 /* An operation prints as its name and its arguments. The last argument is
    printed in the loop, so a long list does not nest. */
+/* S6 U3: a canonical fVal prints as 0x and minimal lowercase hex digits. */
+static void print_f_val(Printer *p, const Value *v, int atom) {
+  char pf_buf[67];
+  if (!f_val_ok(v)) {
+    print_other(p, v, atom);
+    return;
+  }
+  if (val_is(v->args[0], OP_FIELD_BN254)) {
+    uint64_t w[4];
+    Fe fe;
+    w[0] = v->args[1]->nat;
+    w[1] = v->args[2]->nat;
+    w[2] = v->args[3]->nat;
+    w[3] = v->args[4]->nat;
+    (void)fr_from_u64x4(&fe, w);
+    fr_to_hex(pf_buf, &fe);
+  } else {
+    fg_to_hex(pf_buf, v->args[1]->nat);
+  }
+  put(p, pf_buf);
+}
+
 static void print_value(Printer *p, const Value *v, int atom) {
   uint32_t open = 0;
   uint32_t i;
@@ -4598,7 +5022,7 @@ static void print_value(Printer *p, const Value *v, int atom) {
     return;
   }
   p->depth++;
-  while (is_chain(v) && !val_is(v, OP_KMAP_OF) && !p->full) {
+  while (is_chain(v) && !val_is(v, OP_KMAP_OF) && !val_is(v, OP_F_VAL) && !p->full) {
     uint32_t count = v->argc - 1u;
     if (atom) {
       put(p, "(");
@@ -4627,6 +5051,8 @@ static void print_value(Printer *p, const Value *v, int atom) {
   }
   if (val_is(v, OP_KMAP_OF))
     print_kmap(p, v, atom);
+  else if (val_is(v, OP_F_VAL))
+    print_f_val(p, v, atom);
   else
     print_other(p, v, atom);
   for (i = 0; i < open; i++)

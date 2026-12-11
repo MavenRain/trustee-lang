@@ -3,6 +3,7 @@
    Checking is bidirectional. A term is checked against an expected type (the
    hint) or its type is inferred. Two types are equal when their normal forms
    are equal (front/eval.c). The checker writes core terms (front/core.h). */
+#include "base/field.h"
 #include "front/check.h"
 #include "front/contract.h"
 #include "front/lexer.h"
@@ -127,7 +128,21 @@ typedef enum {
   RULE_GLUE,
   RULE_GLUE_ELEM,
   RULE_UNGLUE,
-  RULE_U256_LAW       /* S4 U6, Q-S4-5b, R-2: audited U256 primitive path law */
+  RULE_U256_LAW,      /* S4 U6, Q-S4-5b, R-2: audited U256 primitive path law */
+  RULE_BOOL_OP,       /* S6 U2: boolNot, boolAnd, boolOr, boolXor, boolEq */
+  RULE_U32_OP,        /* S6 U2: u32Eq, u32ToU64 */
+  RULE_U64_OP,        /* S6 U2: u64Eq */
+  RULE_F_TYPE,        /* S6 U3: F p */
+  RULE_F_CONST,       /* S6 U3: fZero, fOne */
+  RULE_F_UN,          /* S6 U3: fNeg */
+  RULE_F_BIN,         /* S6 U3: fAdd, fSub, fMul */
+  RULE_F_INV,         /* S6 U3: fInv, the argument is a NonZero (F p) */
+  RULE_F_EQ,          /* S6 U3: fEq */
+  RULE_F_FROM_U64,    /* S6 U3: fFromU64 */
+  RULE_ZK_WRAP_TYPE,  /* S6 U3: Stmt, Witness */
+  RULE_ZK_WRAP_MK,    /* S6 U3: mkStmt, mkWitness */
+  RULE_ZK_WRAP_GET,   /* S6 U3: stmtPub, witnessVal */
+  RULE_ZK_PROVE       /* S6 U3: zkProve */
 } Rule;
 
 typedef struct {
@@ -235,6 +250,54 @@ static const Builtin BUILTINS[] = {
   {"nonZero", 1, RULE_NONZERO_OF, OP_NONZERO_OF, OP_OPTION, 0, VIS_GUEST},
   {"nonZeroValue", 1, RULE_NONZERO_VALUE, OP_NONZERO_VALUE, OP_NAT, 0, VIS_GUEST},
   {"len", 2, RULE_LEN, OP_FM_LEN, OP_NAT, 0, VIS_GUEST},
+  /* S6 U2: guest Bool surface */
+  {"Bool", 0, RULE_TYPE0, OP_BOOL, OP_NAT, 0, VIS_GUEST},
+  {"true", 0, RULE_VALUE0, OP_TRUE, OP_BOOL, 0, VIS_GUEST},
+  {"false", 0, RULE_VALUE0, OP_FALSE, OP_BOOL, 0, VIS_GUEST},
+  {"boolIf", 3, RULE_FLAG_IF, OP_BOOL_IF, OP_BOOL, 0, VIS_GUEST},
+  {"boolNot", 1, RULE_BOOL_OP, OP_BOOL_NOT, OP_BOOL, 0, VIS_GUEST},
+  {"boolAnd", 2, RULE_BOOL_OP, OP_BOOL_AND, OP_BOOL, 0, VIS_GUEST},
+  {"boolOr", 2, RULE_BOOL_OP, OP_BOOL_OR, OP_BOOL, 0, VIS_GUEST},
+  {"boolXor", 2, RULE_BOOL_OP, OP_BOOL_XOR, OP_BOOL, 0, VIS_GUEST},
+  {"boolEq", 2, RULE_BOOL_OP, OP_BOOL_EQ, OP_BOOL, 0, VIS_GUEST},
+  /* S6 U2: guest U32 and U64 surface */
+  {"U32", 0, RULE_TYPE0, OP_U32, OP_NAT, 0, VIS_GUEST},
+  {"u32Add", 3, RULE_NAT_FITS, OP_U32_ADD, OP_U32_ADD_FITS, 0, VIS_GUEST},
+  {"u32Mul", 3, RULE_NAT_FITS, OP_U32_MUL, OP_U32_MUL_FITS, 0, VIS_GUEST},
+  {"u32Eq", 2, RULE_U32_OP, OP_U32_EQ, OP_BOOL, 0, VIS_GUEST},
+  {"u32ToU64", 1, RULE_U32_OP, OP_U32_TO_U64, OP_U64, 0, VIS_GUEST},
+  {"U32AddFits", 2, RULE_FITS_TYPE, OP_U32_ADD_FITS, OP_U32, 0, VIS_GUEST},
+  {"U32MulFits", 2, RULE_FITS_TYPE, OP_U32_MUL_FITS, OP_U32, 0, VIS_GUEST},
+  {"u32AddFits", 2, RULE_FITS_OF, OP_U32_ADD_FITS_OF, OP_U32_ADD_FITS, 0, VIS_GUEST},
+  {"u32MulFits", 2, RULE_FITS_OF, OP_U32_MUL_FITS_OF, OP_U32_MUL_FITS, 0, VIS_GUEST},
+  {"U64", 0, RULE_TYPE0, OP_U64, OP_NAT, 0, VIS_GUEST},
+  {"u64Add", 3, RULE_NAT_FITS, OP_U64_ADD, OP_U64_ADD_FITS, 0, VIS_GUEST},
+  {"u64Eq", 2, RULE_U64_OP, OP_U64_EQ, OP_BOOL, 0, VIS_GUEST},
+  {"U64AddFits", 2, RULE_FITS_TYPE, OP_U64_ADD_FITS, OP_U64, 0, VIS_GUEST},
+  {"u64AddFits", 2, RULE_FITS_OF, OP_U64_ADD_FITS_OF, OP_U64_ADD_FITS, 0, VIS_GUEST},
+  /* S6 U3: FieldId (BN254, Goldilocks) and the prime field F p. */
+  {"FieldId", 0, RULE_TYPE0, OP_FIELD_ID, OP_NAT, 0, VIS_GUEST},
+  {"BN254", 0, RULE_VALUE0, OP_FIELD_BN254, OP_FIELD_ID, 0, VIS_GUEST},
+  {"Goldilocks", 0, RULE_VALUE0, OP_FIELD_GOLDILOCKS, OP_FIELD_ID, 0, VIS_GUEST},
+  {"F", 1, RULE_F_TYPE, OP_F, OP_NAT, 0, VIS_GUEST},
+  {"fZero", 1, RULE_F_CONST, OP_F_ZERO, OP_F, 0, VIS_GUEST},
+  {"fOne", 1, RULE_F_CONST, OP_F_ONE, OP_F, 0, VIS_GUEST},
+  {"fAdd", 3, RULE_F_BIN, OP_F_ADD, OP_F, 0, VIS_GUEST},
+  {"fSub", 3, RULE_F_BIN, OP_F_SUB, OP_F, 0, VIS_GUEST},
+  {"fMul", 3, RULE_F_BIN, OP_F_MUL, OP_F, 0, VIS_GUEST},
+  {"fNeg", 2, RULE_F_UN, OP_F_NEG, OP_F, 0, VIS_GUEST},
+  {"fInv", 2, RULE_F_INV, OP_F_INV, OP_F, 0, VIS_GUEST},
+  {"fEq", 3, RULE_F_EQ, OP_F_EQ, OP_BOOL, 0, VIS_GUEST},
+  {"fFromU64", 2, RULE_F_FROM_U64, OP_F_FROM_U64, OP_F, 0, VIS_GUEST},
+  /* S6 U3: Stmt, Witness, Proof, zkProve. */
+  {"Stmt", 1, RULE_ZK_WRAP_TYPE, OP_STMT, OP_NAT, 0, VIS_GUEST},
+  {"mkStmt", 2, RULE_ZK_WRAP_MK, OP_STMT_VAL, OP_STMT, 0, VIS_GUEST},
+  {"stmtPub", 2, RULE_ZK_WRAP_GET, OP_STMT_PUB, OP_STMT, 0, VIS_GUEST},
+  {"Witness", 1, RULE_ZK_WRAP_TYPE, OP_ZK_WITNESS, OP_NAT, 0, VIS_GUEST},
+  {"mkWitness", 2, RULE_ZK_WRAP_MK, OP_WITNESS_VAL, OP_ZK_WITNESS, 0, VIS_GUEST},
+  {"witnessVal", 2, RULE_ZK_WRAP_GET, OP_WITNESS_GET, OP_ZK_WITNESS, 0, VIS_GUEST},
+  {"Proof", 0, RULE_TYPE0, OP_PROOF, OP_NAT, 0, VIS_GUEST},
+  {"zkProve", 6, RULE_ZK_PROVE, OP_ZK_PROVE, OP_PROOF, 0, VIS_GUEST},
 };
 
 #define BUILTIN_COUNT ((uint32_t)(sizeof BUILTINS / sizeof BUILTINS[0]))
@@ -243,7 +306,7 @@ static const Builtin BUILTINS[] = {
    reserved because proof irrelevance is prohibited (orbit-lang S1
    ruling): no declaration can give a type the name of a Prop-like
    universe. */
-static const char *const RESERVED[] = {"Bool", "Text", "Prop", "SProp"};
+static const char *const RESERVED[] = {"Text", "Prop", "SProp"};
 
 /* Time words: no declaration can take one and no name can use
    one (REFUSE_TIME). A program counts operations instead. */
@@ -2307,23 +2370,181 @@ static const Core *rule_fin_op(Call *k) {
   return op3(c, k->b->op, 0, k->b->arity, n, x, y);
 }
 
-/* The base type of NonZero (S3, Q-S2-5): Nat or U256. */
-static int nonzero_base(const Value *t) {
-  return val_is(t, OP_NAT) || val_is(t, OP_U256);
+/* S6 U3: FieldId (BN254, Goldilocks) and the prime field F p. */
+static int field_id_op(const Value *v, Op *op_out) {
+  if (val_is(v, OP_FIELD_BN254)) {
+    *op_out = OP_FIELD_BN254;
+    return 1;
+  }
+  if (val_is(v, OP_FIELD_GOLDILOCKS)) {
+    *op_out = OP_FIELD_GOLDILOCKS;
+    return 1;
+  }
+  return 0;
 }
 
-/* NonZero A (S3, Q-S2-5): A is Nat or U256, NonZero A : Type 0. */
+static const Core *core_f_val(Checker *c, Op pid, const uint64_t w[4]) {
+  const Core *args[5];
+  args[0] = op3(c, pid, 0, 0, NULL, NULL, NULL);
+  args[1] = core_leaf(c, CORE_NAT, w[0]);
+  args[2] = core_leaf(c, CORE_NAT, w[1]);
+  args[3] = core_leaf(c, CORE_NAT, w[2]);
+  args[4] = core_leaf(c, CORE_NAT, w[3]);
+  return core_op(c, OP_F_VAL, 0, 0, args, 5);
+}
+
+static const Core *core_f_u64(Checker *c, Op pid, uint64_t v) {
+  uint64_t w[4];
+  w[0] = v;
+  w[1] = 0u;
+  w[2] = 0u;
+  w[3] = 0u;
+  return core_f_val(c, pid, w);
+}
+
+static const Core *check_field_id(Checker *c, const Term *t) {
+  return check(c, t, tyop(c, OP_FIELD_ID, 0, NULL, NULL, NULL));
+}
+
+static const Value *f_of_id(Checker *c, const Core *p) {
+  return p == NULL ? NULL : tyop(c, OP_F, 1, here(c, p), NULL, NULL);
+}
+
+static const Core *rule_f_type(Call *k) {
+  const Core *p = check_field_id(k->c, k->args[0]);
+  k->type = val_univ(k->c->m, 0);
+  return op3(k->c, OP_F, 0, 1, p, NULL, NULL);
+}
+
+static const Core *rule_f_const(Call *k) {
+  const Core *p = check_field_id(k->c, k->args[0]);
+  k->type = f_of_id(k->c, p);
+  return op3(k->c, k->b->op, 0, 1, p, NULL, NULL);
+}
+
+static const Core *rule_f_un(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *ft = f_of_id(c, p);
+  const Core *a = ft == NULL ? NULL : check(c, k->args[1], ft);
+  k->type = ft;
+  return op3(c, k->b->op, 0, 2, p, a, NULL);
+}
+
+static const Core *rule_f_bin(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *ft = f_of_id(c, p);
+  const Core *a = ft == NULL ? NULL : check(c, k->args[1], ft);
+  const Core *b = a == NULL ? NULL : check(c, k->args[2], ft);
+  k->type = ft;
+  return op3(c, k->b->op, 0, 3, p, a, b);
+}
+
+static const Core *rule_f_inv(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *ft = f_of_id(c, p);
+  const Value *nzt = ft == NULL ? NULL : tyop(c, OP_NONZERO, 1, ft, NULL, NULL);
+  const Core *a = nzt == NULL ? NULL : check(c, k->args[1], nzt);
+  k->type = ft;
+  return op3(c, OP_F_INV, 0, 2, p, a, NULL);
+}
+
+static const Core *rule_f_eq(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *ft = f_of_id(c, p);
+  const Core *a = ft == NULL ? NULL : check(c, k->args[1], ft);
+  const Core *b = a == NULL ? NULL : check(c, k->args[2], ft);
+  k->type = tyop(c, OP_BOOL, 0, NULL, NULL, NULL);
+  return op3(c, OP_F_EQ, 0, 3, p, a, b);
+}
+
+static const Core *rule_f_from_u64(Call *k) {
+  Checker *c = k->c;
+  const Core *p = check_field_id(c, k->args[0]);
+  const Value *ft = f_of_id(c, p);
+  const Core *x = ft == NULL ? NULL : check(c, k->args[1], tyop(c, OP_U64, 0, NULL, NULL, NULL));
+  k->type = ft;
+  return op3(c, OP_F_FROM_U64, 0, 2, p, x, NULL);
+}
+
+/* S6 U3: Stmt, Witness, Proof and zkProve. */
+static const Core *rule_zk_wrap_type(Call *k) {
+  Checker *c = k->c;
+  const Core *t = check(c, k->args[0], val_univ(c->m, 0));
+  k->type = val_univ(c->m, 0);
+  return op3(c, k->b->op, 0, 1, t, NULL, NULL);
+}
+
+static const Core *rule_zk_wrap_mk(Call *k) {
+  Checker *c = k->c;
+  const Core *t = check(c, k->args[0], val_univ(c->m, 0));
+  const Value *tv = t == NULL ? NULL : here(c, t);
+  const Core *x = tv == NULL ? NULL : check(c, k->args[1], tv);
+  k->type = tv == NULL ? NULL : tyop(c, k->b->result, 1, tv, NULL, NULL);
+  return op3(c, k->b->op, 0, 2, t, x, NULL);
+}
+
+static const Core *rule_zk_wrap_get(Call *k) {
+  Checker *c = k->c;
+  const Core *t = check(c, k->args[0], val_univ(c->m, 0));
+  const Value *tv = t == NULL ? NULL : here(c, t);
+  const Value *wt = tv == NULL ? NULL : tyop(c, k->b->result, 1, tv, NULL, NULL);
+  const Core *x = wt == NULL ? NULL : check(c, k->args[1], wt);
+  k->type = tv;
+  return op3(c, k->b->op, 0, 2, t, x, NULL);
+}
+
+static const Core *rule_zk_prove(Call *k) {
+  Checker *c = k->c;
+  const Core *args[6];
+  const Value *pv;
+  const Value *wv;
+  const Value *rel_ty;
+  const Core *pub;
+  const Core *wit;
+  const Core *r_core;
+  const Value *r_ty;
+  args[0] = check(c, k->args[0], val_univ(c->m, 0));
+  pv = args[0] == NULL ? NULL : here(c, args[0]);
+  args[1] = pv == NULL ? NULL : check(c, k->args[1], val_univ(c->m, 0));
+  wv = args[1] == NULL ? NULL : here(c, args[1]);
+  rel_ty = wv == NULL ? NULL : val_arrow(c->m, pv, val_arrow(c->m, wv, val_univ(c->m, 0)));
+  args[2] = rel_ty == NULL ? NULL : check(c, k->args[2], rel_ty);
+  args[3] = args[2] == NULL ? NULL : check(c, k->args[3], tyop(c, OP_STMT, 1, pv, NULL, NULL));
+  args[4] = args[3] == NULL ? NULL : check(c, k->args[4], tyop(c, OP_ZK_WITNESS, 1, wv, NULL, NULL));
+  if (args[4] == NULL)
+    return NULL;
+  pub = op3(c, OP_STMT_PUB, 0, 2, args[0], args[3], NULL);
+  wit = op3(c, OP_WITNESS_GET, 0, 2, args[1], args[4], NULL);
+  r_core = core_app(c, core_app(c, args[2], pub), wit);
+  r_ty = r_core == NULL ? NULL : here(c, r_core);
+  args[5] = r_ty == NULL ? NULL : check(c, k->args[5], r_ty);
+  if (args[5] == NULL)
+    return NULL;
+  k->type = tyop(c, OP_PROOF, 0, NULL, NULL, NULL);
+  return core_op(c, OP_ZK_PROVE, 0, 0, args, 6);
+}
+
+/* The base type of NonZero (S3, Q-S2-5, S6 U2, U3): Nat, U256, U32, U64 or F p. */
+static int nonzero_base(const Value *t) {
+  return val_is(t, OP_NAT) || val_is(t, OP_U256) || val_is(t, OP_U32) || val_is(t, OP_U64) || val_is(t, OP_F);
+}
+
+/* NonZero A: A is Nat, U256, U32, U64 or F p, NonZero A : Type 0. */
 static const Core *rule_nonzero(Call *k) {
   const Core *t = rule_type1(k);
   const Value *v = here(k->c, t);
   if (v == NULL)
     return NULL;
   if (!nonzero_base(v->args[0]))
-    return nul(FAIL(k->c, "TYPE_MISMATCH", "NonZero takes Nat or U256, found %s", show(k->c, v->args[0])));
+    return nul(FAIL(k->c, "TYPE_MISMATCH", "NonZero takes Nat, U256, U32, U64 or F p, found %s", show(k->c, v->args[0])));
   return t;
 }
 
-/* nonZero x: x : Nat or U256, the result Option (NonZero A). */
+/* nonZero x: x : Nat, U256, U32 or U64, the result Option (NonZero A). */
 static const Core *rule_nonzero_of(Call *k) {
   Checker *c = k->c;
   const Value *a = val_is(k->hint, OP_OPTION) && val_is(k->hint->args[0], OP_NONZERO) ? k->hint->args[0]->args[0] : NULL;
@@ -2331,7 +2552,7 @@ static const Core *rule_nonzero_of(Call *k) {
   if (x == NULL)
     return NULL;
   if (!nonzero_base(a))
-    return nul(FAIL(c, "TYPE_MISMATCH", "nonZero needs a Nat or a U256, found a term of type %s", show(c, a)));
+    return nul(FAIL(c, "TYPE_MISMATCH", "nonZero needs a Nat, U256, U32, U64 or F p, found a term of type %s", show(c, a)));
   k->type = tyop(c, OP_OPTION, 1, tyop(c, OP_NONZERO, 1, a, NULL, NULL), NULL, NULL);
   return op3(c, OP_NONZERO_OF, 0, 1, x, NULL, NULL);
 }
@@ -2344,7 +2565,7 @@ static const Core *rule_nonzero_value(Call *k) {
   if (x == NULL)
     return NULL;
   if (!val_is(t, OP_NONZERO))
-    return nul(FAIL(c, "TYPE_MISMATCH", "nonZeroValue needs a term of type NonZero Nat or NonZero U256, found a term of type %s", show(c, t)));
+    return nul(FAIL(c, "TYPE_MISMATCH", "nonZeroValue needs a term of type NonZero A, found a term of type %s", show(c, t)));
   k->type = t->args[0];
   return op3(c, OP_NONZERO_VALUE, 0, 1, x, NULL, NULL);
 }
@@ -2360,9 +2581,15 @@ static const Core *rule_div(Call *k) {
   return op3(c, k->b->op, 0, 2, x, d, NULL);
 }
 
-/* The operand type of an evidence former: U256 for U256*Fits, else Nat. */
+/* The operand type of an evidence former. */
 static Op fits_base(Op ev) {
-  return ev == OP_U256_ADD_FITS || ev == OP_U256_MUL_FITS ? OP_U256 : OP_NAT;
+  if (ev == OP_U256_ADD_FITS || ev == OP_U256_MUL_FITS)
+    return OP_U256;
+  if (ev == OP_U32_ADD_FITS || ev == OP_U32_MUL_FITS)
+    return OP_U32;
+  if (ev == OP_U64_ADD_FITS)
+    return OP_U64;
+  return OP_NAT;
 }
 
 /* AddFits a b, MulFits a b, U256AddFits a b and U256MulFits a b (notary S2,
@@ -2411,25 +2638,38 @@ static const Core *rule_nat_fits(Call *k) {
   return op3(c, k->b->op, 0, 3, a, b, w);
 }
 
-/* fits (REFUSE_TRAP, notary S2, Q-S2-5): the evidence. It checks only where
-   AddFits a b, MulFits a b, U256AddFits a b or U256MulFits a b is wanted, a
-   and b are literals after evaluation, and the result fits. */
+/* fits (REFUSE_TRAP, notary S2, Q-S2-5, S6 U2): the evidence. It checks only
+   where a *Fits evidence type is wanted, a and b are literals after evaluation,
+   and the result fits. */
 static const Core *rule_fits(Call *k) {
   Checker *c = k->c;
   const Value *h = k->hint;
   int nat_add = val_is(h, OP_ADD_FITS);
   int nat_mul = val_is(h, OP_MUL_FITS);
+  int u32_add = val_is(h, OP_U32_ADD_FITS);
+  int u32_mul = val_is(h, OP_U32_MUL_FITS);
+  int u64_add = val_is(h, OP_U64_ADD_FITS);
   int u_add = val_is(h, OP_U256_ADD_FITS);
   int u_mul = val_is(h, OP_U256_MUL_FITS);
   const char *test;
-  if (!nat_add && !nat_mul && !u_add && !u_mul)
-    return need_type(k, "AddFits a b, MulFits a b, U256AddFits a b or U256MulFits a b");
-  if (nat_add || nat_mul) {
-    test = nat_add ? "addFits" : "mulFits";
+  if (!nat_add && !nat_mul && !u32_add && !u32_mul && !u64_add && !u_add && !u_mul)
+    return need_type(k, "AddFits, MulFits, U32AddFits, U32MulFits, U64AddFits, U256AddFits or U256MulFits");
+  if (u32_add || u32_mul) {
+    uint64_t x, y;
+    test = u32_add ? "u32AddFits" : "u32MulFits";
     if (h->args[0]->kind != VAL_NAT || h->args[1]->kind != VAL_NAT)
       return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: an operand is not a literal: use %s a b, which gives an Option", show(c, h), test));
-    if (nat_add ? h->args[0]->nat + h->args[1]->nat < h->args[0]->nat : h->args[0]->nat != 0u && h->args[1]->nat > UINT64_MAX / h->args[0]->nat)
-      return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: the %s is above 18446744073709551615: use %s a b, which gives an Option", show(c, h), nat_add ? "sum" : "product", test));
+    x = h->args[0]->nat;
+    y = h->args[1]->nat;
+    if (x > UINT32_MAX || y > UINT32_MAX || (u32_add ? x + y > UINT32_MAX : x * y > UINT32_MAX))
+      return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: the %s is above 4294967295: use %s a b, which gives an Option", show(c, h), u32_add ? "sum" : "product", test));
+  } else if (nat_add || nat_mul || u64_add) {
+    int is_add = nat_add || u64_add;
+    test = u64_add ? "u64AddFits" : nat_add ? "addFits" : "mulFits";
+    if (h->args[0]->kind != VAL_NAT || h->args[1]->kind != VAL_NAT)
+      return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: an operand is not a literal: use %s a b, which gives an Option", show(c, h), test));
+    if (is_add ? h->args[0]->nat + h->args[1]->nat < h->args[0]->nat : h->args[0]->nat != 0u && h->args[1]->nat > UINT64_MAX / h->args[0]->nat)
+      return nul(FAIL(c, "REFUSE_TRAP", "fits is not a value of %s: the %s is above 18446744073709551615: use %s a b, which gives an Option", show(c, h), is_add ? "sum" : "product", test));
   } else {
     U256 r;
     test = u_add ? "u256AddFits" : "u256MulFits";
@@ -2442,15 +2682,15 @@ static const Core *rule_fits(Call *k) {
   return op3(c, OP_FITS, 0, 0, NULL, NULL, NULL);
 }
 
-/* flagIf b yes no */
+/* flagIf b yes no, boolIf b yes no */
 static const Core *rule_flag_if(Call *k) {
   Checker *c = k->c;
   const Value *res = k->hint;
-  const Core *b = check(c, k->args[0], flag_type(c));
+  const Core *b = check(c, k->args[0], tyop(c, k->b->result, 0, NULL, NULL, NULL));
   const Core *yes = b == NULL ? NULL : (res != NULL ? check(c, k->args[1], res) : infer(c, k->args[1], &res));
   const Core *no = yes == NULL ? NULL : check(c, k->args[2], res);
   k->type = res;
-  return op3(c, OP_FLAG_IF, 0, 3, b, yes, no);
+  return op3(c, k->b->op, 0, 3, b, yes, no);
 }
 
 static int kmap_word(const Machine *m, const Value *t, int flag_ok) {
@@ -2768,6 +3008,34 @@ static const Core *rule(Call *k) {
     return kmap_access(k, 1);
   case RULE_U256_LAW:
     return rule_u256_law(k);
+  case RULE_BOOL_OP:
+    return rule_prim(k, OP_BOOL);
+  case RULE_U32_OP:
+    return rule_prim(k, OP_U32);
+  case RULE_U64_OP:
+    return rule_prim(k, OP_U64);
+  case RULE_F_TYPE:
+    return rule_f_type(k);
+  case RULE_F_CONST:
+    return rule_f_const(k);
+  case RULE_F_UN:
+    return rule_f_un(k);
+  case RULE_F_BIN:
+    return rule_f_bin(k);
+  case RULE_F_INV:
+    return rule_f_inv(k);
+  case RULE_F_EQ:
+    return rule_f_eq(k);
+  case RULE_F_FROM_U64:
+    return rule_f_from_u64(k);
+  case RULE_ZK_WRAP_TYPE:
+    return rule_zk_wrap_type(k);
+  case RULE_ZK_WRAP_MK:
+    return rule_zk_wrap_mk(k);
+  case RULE_ZK_WRAP_GET:
+    return rule_zk_wrap_get(k);
+  case RULE_ZK_PROVE:
+    return rule_zk_prove(k);
   }
   return NULL;
 }
@@ -3362,25 +3630,166 @@ static const Core *elab_ival(Checker *c, const Term *t, CoreKind kind, const Val
   return finish(c, core_iop(c, kind, a, b), hint, type);
 }
 
+/* S6 U3: a hex literal as a value of F p or NonZero (F p). The lexer gives
+   the digits as a U256, so lowercase and uppercase digits are equal. */
+static const Core *hex_to_field(Checker *c, const Term *t, const Value *f_ty, int nonzero, const Value *hint, const Value **type) {
+  Op pid = OP_FIELD_BN254;
+  uint64_t w[4] = {0u, 0u, 0u, 0u};
+  if (!field_id_op(f_ty->args[0], &pid))
+    return nul(FAIL(c, "TYPE_MISMATCH", "a hex literal needs a concrete FieldId: expected a term of type %s", show(c, hint)));
+  if (pid == OP_FIELD_BN254) {
+    Fe fe;
+    if (!fr_from_u64x4(&fe, t->word->limb))
+      return nul(FAIL(c, "FIELD_RANGE", "the hex literal %s is not below the BN254 scalar field modulus r", t->name));
+    if (nonzero && fr_is_zero(&fe))
+      return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero (F BN254): use nonZero, which gives an Option"));
+    fr_to_u64x4(w, &fe);
+  } else {
+    uint64_t gv = t->word->limb[0];
+    if ((t->word->limb[1] | t->word->limb[2] | t->word->limb[3]) != 0u || gv >= FG_MODULUS)
+      return nul(FAIL(c, "FIELD_RANGE", "the hex literal %s is not below the Goldilocks modulus 2^64 - 2^32 + 1", t->name));
+    if (nonzero && fg_is_zero(gv))
+      return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero (F Goldilocks): use nonZero, which gives an Option"));
+    w[0] = gv;
+  }
+  *type = hint;
+  return core_f_val(c, pid, w);
+}
+
+static const Core *nat_to_field(Checker *c, uint64_t n, const Value *f_ty, int nonzero, const Value *hint, const Value **type) {
+  Op pid = OP_FIELD_BN254;
+  if (!field_id_op(f_ty->args[0], &pid))
+    return nul(FAIL(c, "TYPE_MISMATCH", "a numeric literal needs a concrete FieldId: expected a term of type %s", show(c, hint)));
+  if (nonzero && n == 0u)
+    return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of %s: use nonZero, which gives an Option", show(c, hint)));
+  if (pid == OP_FIELD_GOLDILOCKS && n >= FG_MODULUS)
+    return nul(FAIL(c, "FIELD_RANGE", "the literal %llu is not below the Goldilocks modulus 2^64 - 2^32 + 1", (unsigned long long)n));
+  *type = hint;
+  return core_f_u64(c, pid, n);
+}
+
+static int hex_word_val(const U256 *w, uint64_t max, uint64_t *out) {
+  if ((w->limb[1] | w->limb[2] | w->limb[3]) != 0u || w->limb[0] > max)
+    return 0;
+  *out = w->limb[0];
+  return 1;
+}
+
+static const Core *elab_hex(Checker *c, const Term *t, const Value *hint, const Value **type) {
+  uint64_t v = 0;
+  if (hint == NULL) {
+    if (t->nat == 40u) {
+      *type = tyop(c, OP_ADDR, 0, NULL, NULL, NULL);
+      return core_word(c, WORD_ADDR, t->word);
+    }
+    if (t->nat == 64u) {
+      *type = tyop(c, OP_BYTES32, 0, NULL, NULL, NULL);
+      return core_word(c, WORD_BYTES32, t->word);
+    }
+    return nul(FAIL(c, "TYPE_INFER", "a hex literal of %llu digits needs a declared type here", (unsigned long long)t->nat));
+  }
+  if (val_is(hint, OP_U32)) {
+    if (!hex_word_val(t->word, UINT32_MAX, &v))
+      return nul(FAIL(c, "WORD_RANGE", "the hex literal %s is larger than 4294967295, so it is not a value of U32", t->name));
+    *type = hint;
+    return core_leaf(c, CORE_NAT, v);
+  }
+  if (val_is(hint, OP_U64)) {
+    if (!hex_word_val(t->word, UINT64_MAX, &v))
+      return nul(FAIL(c, "WORD_RANGE", "the hex literal %s is larger than 2^64 - 1, so it is not a value of U64", t->name));
+    *type = hint;
+    return core_leaf(c, CORE_NAT, v);
+  }
+  if (val_is(hint, OP_ADDR)) {
+    if (t->nat != 40u)
+      return nul(FAIL(c, "TYPE_MISMATCH", "an Addr literal needs 40 hex digits; %s has %llu", t->name, (unsigned long long)t->nat));
+    *type = hint;
+    return core_word(c, WORD_ADDR, t->word);
+  }
+  if (val_is(hint, OP_BYTES32)) {
+    if (t->nat != 64u)
+      return nul(FAIL(c, "TYPE_MISMATCH", "a Bytes32 literal needs 64 hex digits; %s has %llu", t->name, (unsigned long long)t->nat));
+    *type = hint;
+    return core_word(c, WORD_BYTES32, t->word);
+  }
+  if (val_is(hint, OP_F))
+    return hex_to_field(c, t, hint, 0, hint, type);
+  if (val_is(hint, OP_NONZERO)) {
+    const Value *base = hint->args[0];
+    if (val_is(base, OP_U32)) {
+      if (!hex_word_val(t->word, UINT32_MAX, &v))
+        return nul(FAIL(c, "WORD_RANGE", "the hex literal %s is larger than 4294967295, so it is not a value of NonZero U32", t->name));
+      if (v == 0u)
+        return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero U32: use nonZero, which gives an Option"));
+      *type = hint;
+      return core_leaf(c, CORE_NAT, v);
+    }
+    if (val_is(base, OP_U64)) {
+      if (!hex_word_val(t->word, UINT64_MAX, &v))
+        return nul(FAIL(c, "WORD_RANGE", "the hex literal %s is larger than 2^64 - 1, so it is not a value of NonZero U64", t->name));
+      if (v == 0u)
+        return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero U64: use nonZero, which gives an Option"));
+      *type = hint;
+      return core_leaf(c, CORE_NAT, v);
+    }
+    if (val_is(base, OP_F))
+      return hex_to_field(c, t, base, 1, hint, type);
+  }
+  return nul(FAIL(c, "TYPE_MISMATCH", "expected a term of type %s, found a hex literal", show(c, hint)));
+}
+
 static const Core *elab_inner(Checker *c, const Term *t, const Value *hint, const Value **type) {
   switch (t->kind) {
   case TERM_VAR:
   case TERM_APP:
     return elab_spine(c, t, hint, type);
+  case TERM_HEX:
+    return elab_hex(c, t, hint, type);
   case TERM_NAT:
+    if (val_is(hint, OP_U32)) {
+      if (t->nat > UINT32_MAX)
+        return nul(FAIL(c, "WORD_RANGE", "the literal %llu is larger than 4294967295, so it is not a value of U32", (unsigned long long)t->nat));
+      *type = hint;
+      return core_leaf(c, CORE_NAT, t->nat);
+    }
+    if (val_is(hint, OP_U64)) {
+      *type = hint;
+      return core_leaf(c, CORE_NAT, t->nat);
+    }
     if (val_is(hint, OP_FIN) && hint->args[0]->kind == VAL_NAT) {
       if (t->nat >= hint->args[0]->nat)
         return nul(FAIL(c, "FIN_RANGE", "the literal %llu is not below %llu, so it is not a value of Fin %llu", (unsigned long long)t->nat, (unsigned long long)hint->args[0]->nat, (unsigned long long)hint->args[0]->nat));
       *type = hint;
       return core_leaf(c, CORE_NAT, t->nat);
     }
-    /* REFUSE_PARTIAL site 3 (S3): a literal other than 0
-       checks as a NonZero Nat. */
-    if (val_is(hint, OP_NONZERO) && val_is(hint->args[0], OP_NAT)) {
-      if (t->nat == 0u)
-        return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero Nat: use nonZero, which gives an Option"));
-      *type = hint;
-      return core_leaf(c, CORE_NAT, t->nat);
+    if (val_is(hint, OP_F))
+      return nat_to_field(c, t->nat, hint, 0, hint, type);
+    /* REFUSE_PARTIAL site 3 (S3, S6 U2, U3): a literal other than 0
+       checks as NonZero Nat, NonZero U32, NonZero U64 or NonZero (F p). */
+    if (val_is(hint, OP_NONZERO)) {
+      const Value *base = hint->args[0];
+      if (val_is(base, OP_NAT)) {
+        if (t->nat == 0u)
+          return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero Nat: use nonZero, which gives an Option"));
+        *type = hint;
+        return core_leaf(c, CORE_NAT, t->nat);
+      }
+      if (val_is(base, OP_U32)) {
+        if (t->nat == 0u)
+          return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero U32: use nonZero, which gives an Option"));
+        if (t->nat > UINT32_MAX)
+          return nul(FAIL(c, "WORD_RANGE", "the literal %llu is larger than 4294967295, so it is not a value of NonZero U32", (unsigned long long)t->nat));
+        *type = hint;
+        return core_leaf(c, CORE_NAT, t->nat);
+      }
+      if (val_is(base, OP_U64)) {
+        if (t->nat == 0u)
+          return nul(FAIL(c, "REFUSE_PARTIAL", "the literal 0 is not a value of NonZero U64: use nonZero, which gives an Option"));
+        *type = hint;
+        return core_leaf(c, CORE_NAT, t->nat);
+      }
+      if (val_is(base, OP_F))
+        return nat_to_field(c, t->nat, base, 1, hint, type);
     }
     *type = nat_type(c);
     return finish(c, core_leaf(c, CORE_NAT, t->nat), hint, type);

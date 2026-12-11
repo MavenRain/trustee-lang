@@ -9,7 +9,8 @@ typedef enum {
   TOK_EOF,
   TOK_IDENT,
   TOK_NAT,
-  TOK_WORD, /* a U256 or Addr literal; nat is WORD_U256 or WORD_ADDR */
+  TOK_WORD, /* a U256 literal; nat is WORD_U256 */
+  TOK_HEX,  /* a bare 0x hex literal; nat is digit count; word is value */
   TOK_LPAREN,
   TOK_RPAREN,
   TOK_COLON,

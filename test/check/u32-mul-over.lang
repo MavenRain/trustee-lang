@@ -1,0 +1,1 @@
+def k2U32MulOver : U32 := u32Mul 0x10000 0x10000 fits

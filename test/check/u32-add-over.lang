@@ -1,0 +1,1 @@
+def k2U32AddOver : U32 := u32Add 0xffffffff 1 fits

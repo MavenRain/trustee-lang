@@ -7,7 +7,8 @@ no-keyword.lang PARSE_EXPECT
 fun-no-binder.lang PARSE_EXPECT
 type-no-level.lang PARSE_EXPECT
 deep.lang PARSE_DEPTH
-addr-digits.lang LEX_HEX
+hex-empty.lang LEX_HEX
+hex-long.lang LEX_HEX
 hex-digits.lang LEX_HEX
 u256-range.lang LEX_U256_RANGE
 state-no-ctor.lang PARSE_EXPECT

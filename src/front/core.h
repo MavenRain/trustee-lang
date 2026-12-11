@@ -112,7 +112,56 @@ typedef enum {
   OP_U256_ADD_FITS_OF,  /* u256AddFits a b: some fits, or none on overflow */
   OP_U256_MUL_FITS_OF,  /* u256MulFits a b: some fits, or none on overflow */
   OP_TIME_OP,           /* S4 U5: accelerated Time domain def residual (inst = TimeOp) */
-  OP_U256_LAW           /* S4 U6: audited U256 primitive path law (inst = U256Law) */
+  OP_U256_LAW,          /* S4 U6: audited U256 primitive path law (inst = U256Law) */
+  /* S6 U2: guest Bool surface */
+  OP_BOOL,
+  OP_TRUE,
+  OP_FALSE,
+  OP_BOOL_IF,
+  OP_BOOL_NOT,
+  OP_BOOL_AND,
+  OP_BOOL_OR,
+  OP_BOOL_XOR,
+  OP_BOOL_EQ,
+  /* S6 U2: guest U32 and U64 surface */
+  OP_U32,
+  OP_U32_ADD,
+  OP_U32_MUL,
+  OP_U32_EQ,
+  OP_U32_TO_U64,
+  OP_U32_ADD_FITS,
+  OP_U32_MUL_FITS,
+  OP_U32_ADD_FITS_OF,
+  OP_U32_MUL_FITS_OF,
+  OP_U64,
+  OP_U64_ADD,
+  OP_U64_EQ,
+  OP_U64_ADD_FITS,
+  OP_U64_ADD_FITS_OF,
+  /* S6 U3: FieldId (BN254, Goldilocks) and the prime field F p. */
+  OP_FIELD_ID,
+  OP_FIELD_BN254,
+  OP_FIELD_GOLDILOCKS,
+  OP_F,
+  OP_F_VAL,
+  OP_F_ZERO,
+  OP_F_ONE,
+  OP_F_ADD,
+  OP_F_SUB,
+  OP_F_MUL,
+  OP_F_NEG,
+  OP_F_INV,
+  OP_F_EQ,
+  OP_F_FROM_U64,
+  /* S6 U3: Stmt, Witness, Proof, zkProve. */
+  OP_STMT,
+  OP_STMT_VAL,
+  OP_STMT_PUB,
+  OP_ZK_WITNESS,
+  OP_WITNESS_VAL,
+  OP_WITNESS_GET,
+  OP_PROOF,
+  OP_ZK_PROVE
 } Op;
 
 /* The accelerated unary Time operations (S4 U5, Q-S4-5a). */

@@ -1,0 +1,1 @@
+def k3WrongWit : Proof := zkProve (F BN254) (F BN254) (fun (p : F BN254) => fun (w : F BN254) => Path Bool (fEq BN254 p w) true) (mkStmt (F BN254) 1) (mkWitness (F Goldilocks) 1) refl

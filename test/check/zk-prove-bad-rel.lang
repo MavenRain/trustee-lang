@@ -1,0 +1,1 @@
+def k3BadRel : Proof := zkProve (F BN254) (F BN254) (fun (p : F BN254) => fun (w : F BN254) => fEq BN254 p w) (mkStmt (F BN254) 1) (mkWitness (F BN254) 1) refl

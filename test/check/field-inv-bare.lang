@@ -1,0 +1,1 @@
+def k3InvBare : F BN254 -> F BN254 := fun (x : F BN254) => fInv BN254 x

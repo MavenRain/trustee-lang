@@ -39,7 +39,7 @@ The core has two more types next to `Nat` and `Flag`:
 Literal forms:
 
 - `1000u` is a U256 in decimal. `0xffu` is a U256 in hex, with 1 to 64 hex digits. A value above 2^256 - 1 is a parse refusal (`LEX_U256_RANGE`).
-- `0x` and exactly 40 hex digits, with no suffix, is an Addr. Another digit count is a parse refusal (`LEX_HEX`).
+- `0x` and 1 to 64 hex digits, with no suffix, is a hex literal. Zero digits or more than 64 digits is a parse refusal (`LEX_HEX`). The checker gives the literal the expected type (`Addr`: exactly 40 digits; `Bytes32`: exactly 64 digits; `U32`, `U64` and `F p`: a value in range). With no expected type, 40 digits is an Addr and 64 digits is a Bytes32. A digit count or a value that does not agree with the type is a check refusal (`TYPE_MISMATCH`, `WORD_RANGE`, `FIELD_RANGE` or `TYPE_INFER`).
 - The printer writes a U256 as decimal digits and `u`, and an Addr as `0x` and 40 lowercase hex digits. The parser reads each printed form again.
 
 Prelude names:

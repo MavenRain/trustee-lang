@@ -396,11 +396,11 @@ ctotal=$(rg -c '^check ' "$tmp/u4-langc.dump" || echo 0)
 # Row 28: checkerhashtool list, header match, and 1-byte sensitivity on eval.c, tree.c, domain.lang and ir.h.
 dbchecks=$((dbchecks + 1))
 build/checkerhashtool list >"$tmp/chash.list"
-{ ls src/front/*.[ch]; echo src/db/tree.c; echo domain/domain.lang; echo src/ir.h; } >"$tmp/chash.want"
+{ ls src/front/*.[ch]; echo src/base/field.c; echo src/base/field.h; echo src/db/fr.c; echo src/db/fr.h; echo src/db/tree.c; echo domain/domain.lang; echo src/ir.h; } >"$tmp/chash.want"
 hhash=$(rg -o '0x([0-9a-f]{2})' -r '$1' build/checker_hash.h | tr -d '\n')
 mkdir -p "$tmp/chash-copy/src/front" "$tmp/chash-copy/src/db" "$tmp/chash-copy/domain"
-cp src/front/*.[ch] "$tmp/chash-copy/src/front/"
-cp src/db/tree.c "$tmp/chash-copy/src/db/"
+cp -R src/front src/base "$tmp/chash-copy/src/"
+cp src/db/tree.c src/db/fr.c src/db/fr.h "$tmp/chash-copy/src/db/"
 cp domain/domain.lang "$tmp/chash-copy/domain/"
 cp src/ir.h "$tmp/chash-copy/src/"
 chcopy=$(build/checkerhashtool hex "$tmp/chash-copy")
@@ -601,7 +601,7 @@ for u6ex in examples/*.lang; do
   fi
 done
 echo "db: examples guest $u6g_acc round trip $u6g_ok"
-[ "$u6g_acc" -eq 37 ] && [ "$u6g_ok" -eq 23 ] && [ "$u6g_ref" -eq 9 ] && [ "$u6g_bare" -eq 5 ] && [ "$u6g_bad" -eq 0 ] ||
+[ "$u6g_acc" -eq 38 ] && [ "$u6g_ok" -eq 24 ] && [ "$u6g_ref" -eq 9 ] && [ "$u6g_bare" -eq 5 ] && [ "$u6g_bad" -eq 0 ] ||
   { echo "FAIL langc export examples guest: acc=$u6g_acc ok=$u6g_ok ref=$u6g_ref bare=$u6g_bare bad=$u6g_bad"; fail=$((fail + 1)); }
 # Row 40: kit examples round trip (26/47 round trip; 11 state, 4 finCase, 1 internal op refused; 5 bare lambda).
 dbchecks=$((dbchecks + 1))
@@ -660,7 +660,7 @@ for u6ex in examples/*.lang; do
   fi
 done
 echo "db: examples kit $u6k_acc round trip $u6k_ok"
-[ "$u6k_acc" -eq 47 ] && [ "$u6k_ok" -eq 26 ] && [ "$u6k_ref" -eq 16 ] && [ "$u6k_bare" -eq 5 ] && [ "$u6k_bad" -eq 0 ] ||
+[ "$u6k_acc" -eq 48 ] && [ "$u6k_ok" -eq 27 ] && [ "$u6k_ref" -eq 16 ] && [ "$u6k_bare" -eq 5 ] && [ "$u6k_bad" -eq 0 ] ||
   { echo "FAIL langc export examples kit: acc=$u6k_acc ok=$u6k_ok ref=$u6k_ref bare=$u6k_bare bad=$u6k_bad"; fail=$((fail + 1)); }
 # Row 41: output is the database (rc 1, exact fault line, no stderr, database bytes unchanged).
 dbchecks=$((dbchecks + 1))

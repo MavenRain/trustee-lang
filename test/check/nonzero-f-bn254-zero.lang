@@ -1,0 +1,1 @@
+def k3NzBnZero : NonZero (F BN254) := 0x0

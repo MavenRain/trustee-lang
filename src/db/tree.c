@@ -227,6 +227,51 @@ static TreeOpKind tree_op_kind(Op op) {
     case OP_U256_MUL_FITS_OF:
     case OP_TIME_OP:
     case OP_U256_LAW:
+    case OP_BOOL:
+    case OP_TRUE:
+    case OP_FALSE:
+    case OP_BOOL_IF:
+    case OP_BOOL_NOT:
+    case OP_BOOL_AND:
+    case OP_BOOL_OR:
+    case OP_BOOL_XOR:
+    case OP_BOOL_EQ:
+    case OP_U32:
+    case OP_U32_ADD:
+    case OP_U32_MUL:
+    case OP_U32_EQ:
+    case OP_U32_TO_U64:
+    case OP_U32_ADD_FITS:
+    case OP_U32_MUL_FITS:
+    case OP_U32_ADD_FITS_OF:
+    case OP_U32_MUL_FITS_OF:
+    case OP_U64:
+    case OP_U64_ADD:
+    case OP_U64_EQ:
+    case OP_U64_ADD_FITS:
+    case OP_U64_ADD_FITS_OF:
+    case OP_FIELD_ID:
+    case OP_FIELD_BN254:
+    case OP_FIELD_GOLDILOCKS:
+    case OP_F:
+    case OP_F_VAL:
+    case OP_F_ZERO:
+    case OP_F_ONE:
+    case OP_F_ADD:
+    case OP_F_SUB:
+    case OP_F_MUL:
+    case OP_F_NEG:
+    case OP_F_INV:
+    case OP_F_EQ:
+    case OP_F_FROM_U64:
+    case OP_STMT:
+    case OP_STMT_VAL:
+    case OP_STMT_PUB:
+    case OP_ZK_WITNESS:
+    case OP_WITNESS_VAL:
+    case OP_WITNESS_GET:
+    case OP_PROOF:
+    case OP_ZK_PROVE:
       return TREE_OP_PLAIN;
   }
   return TREE_OP_PLAIN;

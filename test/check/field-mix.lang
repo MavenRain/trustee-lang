@@ -1,0 +1,2 @@
+def k3GlOne : F Goldilocks := 0x1
+def k3FieldMix : F BN254 := fAdd BN254 0x1 k3GlOne

@@ -1,0 +1,1 @@
+def k3AbsLit : (p : FieldId) -> F p := fun (p : FieldId) => 0x1

@@ -201,6 +201,7 @@ Excluded from `retainer-lang` because PLAN R5 replaces them: `D`, `Ballot`,
 | `Book` | Custody and lazy accrual state | `mkBook (bookFunded : Amount) (bookWithdrawn : Amount) (bookHistory : Amount) (bookCursor : Nat)`. Close runs only at `T = now` with no funding log (Q-S4-6, Q-S4-U11-4). |
 | `Addr`, `U256`, `Bytes32`, `Event`, `Refusal` | EVM carriers and typed refusal code (S1-1) | `Addr` (160-bit), `U256` (256-bit), `Bytes32` (32-byte digest or hash), named `Event` (`UnearnedRevenue`), finite sum `Refusal` for entry-boundary refusals. |
 | `Model`, `Prompt`, `Genome`, `Population`, `Fitness`, `Seed`, `GovProof`, `GovRefusal` | Autonomous LLM governor, genetic algorithm and governance proof (PLAN R5, `DESIGN.md` section 2) | Core in C (`VIS_GUEST`, probe-forced: programs cannot declare families, `probe/CAPABILITY.md` section 7; S8 ports `notary-lang` S9). `Model` carries static disk size `<= 3,000,000,000` bytes (`NMOD` v1 pure integer C99, `int8` weights, `int32` scales; `SCORER` v1 `<= 4306` bytes; peak memory `<= 4,000,000,000` bytes, S1-5). `Genome` is a candidate DB transaction repointing a name (`Bytes <= 4096` + target name `<= 255` B, S1-2). `Population` has static `pop` (`1..32`) and `gens` (`1..64`). `GovProof` carries a full transparent STARK proof of inference, scoring, GA and admission (S1-3, S1-12). `GovRefusal` carries the 7 `GOV_*` codes. |
+| `Bool`, `U32`, `U64`, `FieldId`, `F`, `Stmt`, `Witness`, `Proof` | ZK guest surface (S6a, O20, port of the `notary-lang` `85f7d1c` front end) | Core in C (`VIS_GUEST`). `Bool` has the constructors `true` and `false`; it is a type different from `Flag`. `U32` and `U64` are unsigned words of 32 and 64 bits. `FieldId` has the two values `BN254` (the scalar field Fr) and `Goldilocks` (modulus `2^64 - 2^32 + 1`). `F : FieldId -> Type 0` is the type of canonical field elements. `NonZero` accepts the base types `Nat`, `U256`, `U32`, `U64` and `F p`; another base type gets `TYPE_MISMATCH`. `Stmt : Type 0 -> Type 0` holds the public value of a relation, `Witness : Type 0 -> Type 0` holds the private value, and `Proof : Type 0` is the type of a `zkProve` term. S6a adds 45 `Op` codes (9 for `Bool`, 14 for `U32` and `U64`, 14 for fields, 8 for the proof forms); `src/front/core.h` has 132 `Op` codes in total. |
 
 The retainer records live in `domain/domain.lang` (Q-S4-1). Checked
 constructors (`checkSegment`, `checkWindow`, `checkDispute`, `checkRate`,
@@ -214,6 +215,36 @@ work with `List` literals in guest mode, while `Rate` (`List Segment`,
 `List Mass`), `PolicyHistory` (`List PolicyEntry`), and `Policy` literals
 built from `Rate` literals fail with `REFUSE_CELL` in guest mode and remain
 `--kit`-only.
+
+Hex literals (S6a). `0x` and 1 to 64 hex digits with no suffix is the token
+`TOK_HEX`. Zero digits or more than 64 digits is the parse refusal `LEX_HEX`.
+`0x` digits with the suffix `u` stay a `U256` literal. The checker gives a
+hex literal its type from the expected type:
+
+- `Addr`: exactly 40 digits, else `TYPE_MISMATCH`. `Bytes32`: exactly 64
+  digits, else `TYPE_MISMATCH`.
+- `U32`: a value of at most `2^32 - 1`, else `WORD_RANGE`. `U64`: a value of
+  at most `2^64 - 1`, else `WORD_RANGE`.
+- `F BN254`: a value below the BN254 Fr modulus. `F Goldilocks`: a value
+  below `2^64 - 2^32 + 1`. A value that is not below the modulus gets
+  `FIELD_RANGE`. A field identifier that is not `BN254` or `Goldilocks` (a
+  variable) gets `TYPE_MISMATCH`.
+- `NonZero U32`, `NonZero U64` and `NonZero (F p)`: the same limits, and the
+  value 0 gets `REFUSE_PARTIAL`.
+- No expected type: 40 digits is an `Addr` and 64 digits is a `Bytes32`.
+  Another digit count gets `TYPE_INFER`.
+- Each other expected type (for example `Nat`) gets `TYPE_MISMATCH`.
+
+A decimal literal is a `U32` (at most `2^32 - 1`, else `WORD_RANGE`), a `U64`
+or an `F p` value (`FIELD_RANGE` when it is not below the Goldilocks modulus)
+when that type is expected. `langc eval` prints a `U32` or `U64` value as
+decimal digits, and an `F p` value as `0x` and lowercase hex digits with no
+leading zeros (`0xc`).
+
+Builtin names (rule R4). Each guest builtin name of this section and of
+section 6 (for example `F`, `Bool` and `fAdd`) is a core name: a `def` or a
+`family` with that name gets `REFUSE_NAME`. A local binder can have the name
+of a builtin, and it shadows the builtin in its scope.
 
 ## 6. Core operations
 
@@ -242,6 +273,14 @@ run-time trap (`REFUSE_TRAP` on open obligation). Subtraction on `Nat` and
 | `close` | `Env -> State -> Id -> Nat -> Sum Refusal (Prod State (List Out))` | In S4 (Q-S4-6, Q-S4-U11-4): closes only at `T = now` when uncancelled and `now >= end`, or when cancelled and a verdict is given; pays final withdrawable to the firm and refunds `unearned - disputed` to the client (`refundedOf` history map). |
 | `amend` (`amendPolicy` in `examples/retainer.lang`) | `Env -> State -> ... -> Sum Refusal (Prod State (List Out))` | Closed in S4 (always returns `inl refuseAmend`, S1-3). Named `amendPolicy` in `examples/retainer.lang` because `amend` is reserved in the DAO signature table (`REFUSE_SIG`, Q-S4-U11-5). In later slices, verifies full governance STARK proof on chain (S1-3, S1-4, S1-12) and appends `(now, policy_new)` to policy history (`REFUSE_HISTORY_WRITE`). |
 | `mkModel`, `mkPrompt`, `mkGenome`, `seedFromRoot`, `infer`, `score`, `govSelect`, `govCrossover`, `govMutate`, `govEvolve`, `govProve`, `govVerify`, `govAmend` | Governance operations (S8 port of `notary-lang` S9, plus S9/S10 proof generation and verification) | Deterministic pure-integer `NMOD` v1 inference, `SCORER` v1 scoring, SHA-256 counter-DRBG genetic algorithm (`pop <= 32`, `gens <= 64`, elitist argmax with lowest-index tie-break), full STARK proving and verification, and atomic candidate DB transaction admission (`langc amend`, S1-2). |
+| `true`, `false`, `boolIf`, `boolNot`, `boolAnd`, `boolOr`, `boolXor`, `boolEq` | `true, false : Bool`; `boolIf : Bool -> A -> A -> A`; `boolNot : Bool -> Bool`; `boolAnd, boolOr, boolXor, boolEq : Bool -> Bool -> Bool` | `Bool` logic of the ZK guest surface (S6a). The type `A` of `boolIf` comes from the expected type or from the second argument. |
+| `u32Add`, `u32Mul`, `u64Add` | `u32Add : (a b : U32) -> U32AddFits a b -> U32`; `u32Mul : (a b : U32) -> U32MulFits a b -> U32`; `u64Add : (a b : U64) -> U64AddFits a b -> U64` | Exact word arithmetic under S1-9. The third argument is a static no-overflow proof. A program writes the proof `fits` when the two operands are literals and the result is in range; else the checker gives `REFUSE_TRAP`. There is no run-time trap. |
+| `U32AddFits`, `U32MulFits`, `U64AddFits`, `u32AddFits`, `u32MulFits`, `u64AddFits` | `U32AddFits, U32MulFits : U32 -> U32 -> Type 0`; `U64AddFits : U64 -> U64 -> Type 0`; `u32AddFits : (a b : U32) -> Option (U32AddFits a b)`, and the same form for `u32MulFits` and `u64AddFits` | The no-overflow proof types, and the operations that decide them for values that are not literals (`none` when the result is out of range). |
+| `u32Eq`, `u64Eq`, `u32ToU64` | `u32Eq : U32 -> U32 -> Bool`; `u64Eq : U64 -> U64 -> Bool`; `u32ToU64 : U32 -> U64` | Word equality and the exact change from 32 to 64 bits. |
+| `nonZero`, `nonZeroValue` (S6a extension) | `nonZero : A -> Option (NonZero A)`; `nonZeroValue : NonZero A -> A` | `A` is `Nat`, `U256`, `U32`, `U64` or `F p`. `nonZero` gives `none` for the value 0. |
+| `fZero`, `fOne`, `fAdd`, `fSub`, `fMul`, `fNeg`, `fInv`, `fEq`, `fFromU64` | `fZero, fOne : (p : FieldId) -> F p`; `fAdd, fSub, fMul : (p : FieldId) -> F p -> F p -> F p`; `fNeg : (p : FieldId) -> F p -> F p`; `fInv : (p : FieldId) -> NonZero (F p) -> F p`; `fEq : (p : FieldId) -> F p -> F p -> Bool`; `fFromU64 : (p : FieldId) -> U64 -> F p` | Field arithmetic modulo the modulus of `p` (`src/base/field.c`). The field identifier is an explicit first argument. `fInv` takes a `NonZero (F p)` argument, thus there is no division by 0; an `F p` argument that is not `NonZero` gets `TYPE_MISMATCH`. |
+| `mkStmt`, `stmtPub`, `mkWitness`, `witnessVal` | `mkStmt : (P : Type 0) -> P -> Stmt P`; `stmtPub : (P : Type 0) -> Stmt P -> P`; `mkWitness : (W : Type 0) -> W -> Witness W`; `witnessVal : (W : Type 0) -> Witness W -> W` | The wrappers for the public statement and the private witness of a relation, and their projections. |
+| `zkProve` | `(P W : Type 0) -> (r : P -> W -> Type 0) -> (s : Stmt P) -> (w : Witness W) -> r (stmtPub P s) (witnessVal W w) -> Proof` | The proof form of the ZK guest surface (Q-S6-1). The last argument is evidence that the relation `r` holds on the statement and the witness (`refl` for a `Path` relation that is true). The checker refuses a term without such evidence (`PATH_END` or `TYPE_MISMATCH`). `langc eval` keeps a `zkProve` term as a value that holds its 6 arguments; S6a makes no proof bytes. The flags `--plonkish` and `--air` (S6b) lower the relation to a circuit. |
 
 Domain laws expressed as Cubical paths (S2/S4, Q-S4-U8-1):
 
@@ -669,6 +708,24 @@ and ESM scans pass on 15 of 15 programs.
   rows of `test/run/retainer.script` cover the retainer entries. S5 added
   the Wasm and ESM columns for `retainer.lang` (3-way row of
   `test/grid4.sh`, Q-S5-6). The EVM column stays open.
+- **O20** (RULED in S6 U1, `Q-S6-1`, `Q-S6-2`, `Q-S6-3` and `Q-S6-10`). The
+  circuit entry form and the cut of S6:
+  - `Q-S6-1` ("Port the zkProve surface"): S6 adds the `notary-lang` ZK guest
+    surface to the front end (`F BN254`, `F Goldilocks`, `U32`, `U64`,
+    `mkStmt`, `mkWitness`, `zkProve`, `Proof`). The flags `--plonkish` and
+    `--air` (S6b) lower a `zkProve` relation, not a contract entry. The
+    checker changes, and thus `CHECKER_HASH` changes in S6a.
+  - `Q-S6-2` ("New src/base/field.c"): the field code (BN254 Fr and
+    Goldilocks) is in the new files `src/base/field.c` and `src/base/field.h`
+    on top of `src/db/fr.c`. `src/db/fr.c` does not change.
+  - `Q-S6-3` ("Verbatim types"): a `zkProve` relation uses `F BN254`,
+    `F Goldilocks`, `NonZero` over `F`, `Bool`, `U32`, `U64` and `Prod`, as
+    in `notary-lang`. A relation that uses `Nat`, `Flag`, `U256`, `Addr` or
+    `Bytes32` gets the refusal `CIRCUIT_LOWER` (S6b).
+  - `Q-S6-10` ("S6a surface, S6b circuits"): S6 has two closes and two
+    commits. S6a is the guest surface and the field module. S6b is the
+    constraint IR, `cir_check`, the two printers, `build/sattool`,
+    `build/cirtool`, the flags `--plonkish` and `--air`, and the grid.
 
 ## 10. Milestones
 
@@ -737,3 +794,23 @@ checks, 42 `esm` checks and `grid4: 56 checked` with 0 failures. The Wasm
 and ESM scans pass on 15 of 15 programs. The U8 replay of the U2 to U7
 mutant scripts killed 18 of 18 mutants. The EVM column of
 `examples/retainer.lang` stays open (O19). Next: S6.
+
+S6a is done (2026-12-11, units U1 to U4; rulings `Q-S6-1`, `Q-S6-2`,
+`Q-S6-3` and `Q-S6-10`, O20). S6a adds the field module (`src/base/field.c`,
+BN254 Fr and Goldilocks, `build/fieldtool`), `0x` hex literals (`TOK_HEX`)
+and the ZK guest surface of sections 5 and 6 (`Bool`, `U32`, `U64`,
+`FieldId`, `F`, `NonZero` on `U32`, `U64` and `F p`, the field operations,
+`Stmt`, `Witness`, `Proof` and `zkProve`; 132 `Op` codes in total). S6a adds
+no target: the `--evm`, `--wasm` and `--esm` outputs of the 47 S5 examples
+are the same bytes as at the S5 commit. `make check` gives exit 0 with 48
+examples, 20 parse refusals, 250 check refusals, 4 kit-only refusals, 296
+evals, `db: 68 checks`, `i3 excluded names: 0 hits` and `fieldtool: 55
+checked`. The S4 and S5 target and tool gates pass with the S5 counts (8
+runs, 10 run refusals, `evmscan: 29 checked`, 4 builds, 21 lower refusals,
+149 build checks, 31 dispatch checks, 131 EVM chain steps, 15 mock rows, 29
+diff rows, 43 emit execution regressions, 17598 time checks, 3990 U256 law
+checks, 17 `notrap` checks, 41 `wasm` checks, 20 `esmtool` checks, 42 `esm`
+checks and `grid4: 56 checked` with 0 failures). The U4 replay of the U2 and
+U3 mutant scripts killed 6 of 6 mutants. The EVM column of
+`examples/retainer.lang` stays open (O19). Next: S6b (constraint IR,
+`cir_check`, `--plonkish` and `--air`).

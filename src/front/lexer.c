@@ -39,7 +39,8 @@ const char *tok_kind_name(TokKind kind) {
     case TOK_EOF: return "end of input";
     case TOK_IDENT: return "a name";
     case TOK_NAT: return "a Nat literal";
-    case TOK_WORD: return "a U256 or Addr literal";
+    case TOK_WORD: return "a U256 literal";
+    case TOK_HEX: return "a hex literal";
     case TOK_LPAREN: return "'('";
     case TOK_RPAREN: return "')'";
     case TOK_COLON: return "':'";
@@ -157,8 +158,8 @@ static int push_word(Lexer *lx, uint64_t sort, U256 value, size_t start, int lin
   return 1;
 }
 
-/* 0x, 1 to 64 hex digits and u is a U256. 0x and 40 hex digits is an Addr.
-   0x and 64 hex digits is a Bytes32. */
+/* 0x, 1 to 64 hex digits and u is a U256 (TOK_WORD). Bare 0x and 1 to 64
+   hex digits is a hex literal (TOK_HEX). */
 static int lex_hex(Lexer *lx) {
   size_t start = lx->pos;
   int line = lx->line;
@@ -168,7 +169,7 @@ static int lex_hex(Lexer *lx) {
   int suffix;
   advance(lx, 2);
   while (hex_value(peek(lx, 0)) >= 0) {
-    u256_scale_add(&value, 16u, (uint32_t)hex_value(peek(lx, 0)));
+    if (digits < 64) u256_scale_add(&value, 16u, (uint32_t)hex_value(peek(lx, 0)));
     digits++;
     advance(lx, 1);
   }
@@ -177,10 +178,18 @@ static int lex_hex(Lexer *lx) {
   if (is_ident_char(peek(lx, 0))) {
     return diag_fail(lx->diag, "LEX_CHAR", NULL, "%s:%d:%d: a letter follows a hex literal", lx->source, lx->line, lx->col);
   }
-  if (suffix ? (digits == 0 || digits > 64) : (digits != 40 && digits != 64)) {
-    return diag_fail(lx->diag, "LEX_HEX", NULL, "%s:%d:%d: a hex literal is 0x, 1 to 64 hex digits and u (a U256), 0x and 40 hex digits (an Addr), or 0x and 64 hex digits (a Bytes32); found %u hex digits", lx->source, line, col, (unsigned)digits);
+  if (digits == 0 || digits > 64) {
+    return diag_fail(lx->diag, "LEX_HEX", NULL, "%s:%d:%d: a hex literal needs 1 to 64 hex digits; found %u", lx->source, line, col, (unsigned)digits);
   }
-  return push_word(lx, suffix ? WORD_U256 : digits == 64 ? WORD_BYTES32 : WORD_ADDR, value, start, line, col);
+  if (suffix) {
+    return push_word(lx, WORD_U256, value, start, line, col);
+  }
+  {
+    Token *tok = push(lx, TOK_HEX, start, line, col);
+    tok->nat = (uint64_t)digits;
+    tok->word = value;
+    return 1;
+  }
 }
 
 static int lex_nat(Lexer *lx) {

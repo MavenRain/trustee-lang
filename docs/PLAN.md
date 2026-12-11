@@ -267,7 +267,9 @@ the test rows of `callers`, `type` and `find-by-signature`. One portable SQLite 
   with the S3 export printer, so a change of the text form cannot move a
   hash. `checker_hash` (`Q-S3-3`) is the Poseidon2 hash of the checker
   source files (`src/front/*.[ch]`, `src/db/tree.c`, `domain/domain.lang`,
-  `src/ir.h`), made at build time.
+  `src/ir.h`), made at build time.  S6a also hashes `src/base/field.c`, `src/base/field.h`, `src/db/fr.c`,
+  and `src/db/fr.h`, since field arithmetic is part of checking.
+
   Hash function: Poseidon2 over BN254 Fr, 32-byte BE, version element 1
   (S1-8).
 - `langc add FILE`: parses, checks and commits in one transaction (`BEGIN
@@ -317,6 +319,11 @@ monads and their duals, as Cubical Type Theory computes them (reading).
   custody).
 - Kernel source (S1-7): port the `notary-lang` S2 Cubical TT kernel of today
   (ported from `rampart-lang` `b935f1a`).
+- ZK guest surface (S6a, `Q-S6-1`, `Q-S6-3`): `Bool`, `U32`, `U64`,
+  `FieldId` (`BN254`, `Goldilocks`), `F p`, `Stmt`, `Witness` and `Proof` are
+  core types in C (`VIS_GUEST`), and `NonZero` also accepts `U32`, `U64` and
+  `F p`. A program cannot declare a `def` or a `family` with the name of a
+  guest builtin (`REFUSE_NAME`); a local binder can shadow one.
 
 ## 5. The base signature (R4, draft)
 
@@ -331,6 +338,7 @@ Reading. `SPEC.md` holds the full signature. Source: `retainer-lang` `SPEC.md` s
 | Domain laws | Cubical paths over `Engagement`, `Book`, `Policy` | Instrument equivalence (`[[push]] = [[pullI]] = [[stream]]`), period additivity (`earnedAt(t2) = earnedAt(t1) + earnedSpan(t1, t2)`), custody (`withdrawn <= earnedAt`, `withdrawn <= funded`, `balance = unearned`, `disputeFirm`/`disputeClient` act on `unearned` residual only), causality (`amend` at `t*` acts on `(t*, end]` only; `REFUSE_HISTORY_WRITE`) |
 | EVM carriers | `Addr`, `U256`, `Bytes32`, `Event`, `Refusal` | `Out` (`pay`/`pull`) lowered to ERC-20 `transfer`/`transferFrom` (`IR_STMT_CALL`, checks-effects-interactions; accepts `true` or empty return data with `EXTCODESIZE > 0`, else boundary refusal `TOKEN_CALL` code 4), events (`UnearnedRevenue`), storage slots, `TIMESTAMP`, `CALLER` |
 | Governance (R5) | `Model`, `Prompt`, `Genome`, `Population`, `Fitness`, `Seed`, `GovProof`, `GovRefusal` | `mkModel`, `mkPrompt`, `mkGenome`, `seedFromRoot`, `infer`, `score`, `govSelect`, `govCrossover`, `govMutate`, `govEvolve`, `govProve`, `govVerify`, `govAmend` (port `notary-lang` S9) |
+| ZK guest surface (S6a) | `Bool`, `U32`, `U64`, `U32AddFits`, `U32MulFits`, `U64AddFits`, `FieldId` (`BN254`, `Goldilocks`), `F p`, `NonZero` on `U32`, `U64` and `F p`, `Stmt`, `Witness`, `Proof` | `boolIf`, `boolNot`, `boolAnd`, `boolOr`, `boolXor`, `boolEq`; `u32Add`, `u32Mul`, `u32Eq`, `u32ToU64`, `u64Add`, `u64Eq` with static `fits` proofs; `fZero`, `fOne`, `fAdd`, `fSub`, `fMul`, `fNeg`, `fInv`, `fEq`, `fFromU64`; `mkStmt`, `stmtPub`, `mkWitness`, `witnessVal`, `zkProve`. `0x` hex literals of 1 to 64 digits take the expected type (`SPEC.md` section 5). 132 `Op` codes in total. |
 
 Explicitly NOT admitted (removed from `retainer-lang` because R5 replaces
 them): `members`, `decisions`, `Ballot`, `Tally`, `ChoiceRule`, `policyOf`,
@@ -446,7 +454,8 @@ go-ahead (`Q-S1-6`).
 | S3 | Codebase database (port `notary-lang` `215253e` `src/db/`, `test/dbtool.c` and `test/db/*.lang` (`Q-S3-1`); `errand-lang` `bf41526` is a read-only reference for the `callers`, `type` and `find-by-signature` test rows; `checker_hash` on `checks`; `unfolds` table) | `export` then `add` gives identical hashes; O(1) rename; same-type rehash without re-check; type change blocks commit; `checker_hash` invalidation tested |
 | S4 | Base signature from `retainer-lang` `SPEC.md` (no ballot/Kan primitives) with trap-free EVM lowering and entries (`ir.h`, `lower.c`, `evm.h`, `evm.c` trap paths replaced; `Sum Refusal` entry returns and `TOKEN_CALL` boundary refusal for `Out` calls; static gas bounds) | Instrument equivalence, period additivity, custody and `REFUSE_HISTORY_WRITE` pass; zero `INVALID` and zero `Trap()` `0xae96083a` |
 | S5 | Run targets (T1): EVM bytecode (`--evm`), Wasm module (`--wasm`, port `notary-lang` S2/S5 + `build/notraptool`), JS ES module (`--esm`, port `notary-lang` S5 + `build/esmtool`) + differential gate | Opcode and no-`throw` scans pass; 4-way grid (`eval`, EVM, Wasm, ESM) has 0 mismatches |
-| S6 | PLONKish and AIR circuits (`--plonkish`, `--air`, port `notary-lang` S6 constraint IR + `cir_check` + `build/sattool`) | Every grid witness satisfies every constraint under `cir_check` and `build/sattool` |
+| S6a | ZK guest surface and field module (`Q-S6-1`, `Q-S6-10`; port the `notary-lang` `85f7d1c` front end): `src/base/field.c` (BN254 Fr, Goldilocks, `build/fieldtool`), `0x` hex literals, `Bool`, `U32`, `U64`, `FieldId`, `F`, `NonZero`, the field operations, `Stmt`, `Witness`, `Proof`, `zkProve`. Done 2026-12-11 | `make check` exit 0 with 48 examples, 20 parse refusals, 250 check refusals, 296 evals, `fieldtool: 55 checked` and `grid4: 56 checked`; 6 of 6 mutants killed; the `--evm`, `--wasm` and `--esm` outputs of the 47 S5 examples do not change |
+| S6b | PLONKish and AIR circuits (`--plonkish`, `--air`, port `notary-lang` S6 constraint IR + `cir_check` + `build/sattool` + `build/cirtool`). Planned, next | Every grid witness satisfies every constraint under `cir_check` and `build/sattool` |
 | S7 | RISC-V zkVM ELF (`--riscv`, port `notary-lang` S8 RV64IM ELF64 + `build/rvtool` + `build/rvchecktool`) | `build/rvtool --check` and `--run` agree with `langc eval`, 0 mismatches |
 | S8 | Autonomous governor, GA and `GovProof` (port `notary-lang` S9: `NMOD` v1, `SCORER` v1, SHA-256 DRBG, 7 `GOV_*` codes, `build/govtool`, `build/govchecktool`) | Seeded GA repeats bit for bit; bad amendment refuses; `GovProof` passes `sattool` and `govtool` |
 | S9 | zkml Circuit IR target (`--zkml`, port `zkml-lang` Circuit IR word stream and printers) for the model forward pass (`SCORER` v1 `score` and `NMOD` v1 `infer`, S1-3) | Small fixture model Circuit IR validates and matches integer `SCORER` v1 and `NMOD` v1 eval |
@@ -501,6 +510,15 @@ contracts, and the 3-way row (`langc run`, Wasm, ESM) has 0 mismatches on
 killed 18 of 18 mutants. The EVM column of `examples/retainer.lang` stays
 open (`Q-S4-U12-3`, SPEC O19). The 4 other open items of the S4 status
 continue after S5 with no change. Next: S6.
+
+Status 2026-12-11: S6a is done (units U1 to U4). The rulings are `Q-S6-1`,
+`Q-S6-2`, `Q-S6-3` and `Q-S6-10` (`SPEC.md` O20): S6 ports the `notary-lang`
+`zkProve` guest surface, and S6 has two closes (S6a surface, S6b circuits).
+S6a gate: `make check` exit 0 with 48 examples, 20 parse refusals, 250 check
+refusals, 4 kit-only refusals, 296 evals, `db: 68 checks`, `fieldtool: 55
+checked` and `grid4: 56 checked` with 0 failures. The other S4 and S5 counts
+do not change. The U4 replay of the U2 and U3 mutant scripts killed 6 of 6
+mutants. Next: S6b.
 
 ## 10. Open questions for S1
 

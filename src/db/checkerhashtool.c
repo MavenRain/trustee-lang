@@ -20,8 +20,8 @@
 #define CHECKER_PATH_BYTES 1024u
 #define CHECKER_SIZE_BYTES 8u
 
-/* Each .c and .h file of src/front/ in byte order, then src/db/tree.c,
- * domain/domain.lang, and src/ir.h. */
+/* Each .c and .h file of src/front/ in byte order, the field arithmetic
+ * dependencies, then src/db/tree.c, domain/domain.lang, and src/ir.h. */
 static const char *const CHECKER_FILES[] = {
   "src/front/ast.h",
   "src/front/base.c",
@@ -40,6 +40,10 @@ static const char *const CHECKER_FILES[] = {
   "src/front/parser.h",
   "src/front/u256.c",
   "src/front/u256.h",
+  "src/base/field.c",
+  "src/base/field.h",
+  "src/db/fr.c",
+  "src/db/fr.h",
   "src/db/tree.c",
   "domain/domain.lang",
   "src/ir.h",

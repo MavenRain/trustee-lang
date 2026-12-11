@@ -1,0 +1,1 @@
+def k3NzBool : Type 0 := NonZero Bool

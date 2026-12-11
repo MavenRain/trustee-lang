@@ -10,7 +10,8 @@
 typedef enum {
   TERM_VAR,   /* name */
   TERM_NAT,   /* nat */
-  TERM_WORD,  /* word; nat is WORD_U256 or WORD_ADDR */
+  TERM_WORD,  /* word; nat is WORD_U256 */
+  TERM_HEX,   /* name is "0x..."; nat is digit count; word is parsed value */
   TERM_APP,   /* left applied to right */
   TERM_LAM,   /* fun (name : left) => right; left is NULL for a bare binder */
   TERM_PI,    /* (name : left) -> right; name is NULL for left -> right */

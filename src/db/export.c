@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "base/field.h"
 #include "db/export.h"
 #include "db/store.h"
 
@@ -644,6 +645,10 @@ static size_t ex_cofamily_len(const ExNode *n) {
   return len - 4u;
 }
 
+static int ex_is_f_val(const ExNode *n) {
+  return n->tag == EX_TAG_OP && n->op_sub == EX_OP_PLAIN && n->name != NULL && ex_same(n->name, "fVal");
+}
+
 static ExLevel ex_level(const ExNode *n) {
   switch (n->tag) {
     case EX_TAG_NONE:
@@ -663,6 +668,7 @@ static ExLevel ex_level(const ExNode *n) {
       return EX_LV_APP;
     case EX_TAG_OP:
       if (n->op_sub == EX_OP_PLAIN && ex_same(n->name, "system")) return EX_LV_TERM;
+      if (ex_is_f_val(n)) return EX_LV_ATOM;
       return n->argc == 0u ? EX_LV_ATOM : EX_LV_APP;
     case EX_TAG_PAPP:
       return EX_LV_PAPP;
@@ -681,7 +687,11 @@ static ExLevel ex_level(const ExNode *n) {
 
 /* --- Term printer --- */
 
-static void ex_print(ExPrinter *p, const ExNode *n, ExLevel need);
+static void ex_print_ctx(ExPrinter *p, const ExNode *n, ExLevel need, int infer);
+
+static void ex_print(ExPrinter *p, const ExNode *n, ExLevel need) {
+  ex_print_ctx(p, n, need, 0);
+}
 
 static void ex_head(ExPrinter *p, const ExNode *n, ExLevel need) {
   if (p->shape != NULL || p->out->oom) return;
@@ -689,10 +699,10 @@ static void ex_head(ExPrinter *p, const ExNode *n, ExLevel need) {
     ex_refuse(p, "bare lambda in infer position");
     return;
   }
-  ex_print(p, n, need);
+  ex_print_ctx(p, n, need, 1);
 }
 
-static void ex_lam(ExPrinter *p, const ExNode *n) {
+static void ex_lam(ExPrinter *p, const ExNode *n, int infer) {
   const char *name = ex_fresh(p);
   if (name == NULL) return;
   if (n->a != NULL) {
@@ -707,18 +717,18 @@ static void ex_lam(ExPrinter *p, const ExNode *n) {
     ex_put(p->out, " => ");
   }
   if (!ex_push(p, name)) return;
-  ex_print(p, n->b, EX_LV_TERM);
+  ex_print_ctx(p, n->b, EX_LV_TERM, infer);
   ex_pop(p);
 }
 
-static void ex_plam(ExPrinter *p, const ExNode *n) {
+static void ex_plam(ExPrinter *p, const ExNode *n, int infer) {
   const char *name = ex_fresh(p);
   if (name == NULL) return;
   ex_put(p->out, "fun (");
   ex_put(p->out, name);
   ex_put(p->out, " : I) => ");
   if (!ex_push(p, name)) return;
-  ex_print(p, n->b, EX_LV_TERM);
+  ex_print_ctx(p, n->b, EX_LV_TERM, infer);
   ex_pop(p);
 }
 
@@ -927,9 +937,101 @@ static const char *ex_op_word(ExPrinter *p, const ExNode *n) {
   return NULL;
 }
 
-static void ex_op_print(ExPrinter *p, const ExNode *n) {
+/* Emits `((fun (x : TY [ARG]) => x) ` so a hex literal in infer mode has a
+   type hint and beta-reduces back to the same value in normalized types. */
+static int ex_ascribe_open(ExPrinter *p, const char *ty, const char *arg) {
+  const char *name = ex_fresh(p);
+  if (name == NULL) return 0;
+  ex_put(p->out, "((fun (");
+  ex_put(p->out, name);
+  ex_put(p->out, " : ");
+  ex_put(p->out, ty);
+  if (arg != NULL) {
+    ex_putc(p->out, ' ');
+    ex_put(p->out, arg);
+  }
+  ex_put(p->out, ") => ");
+  ex_put(p->out, name);
+  ex_put(p->out, ") ");
+  return 1;
+}
+
+/* S6 U3: a canonical fVal [p, w0, w1, w2, w3] prints as 0x and minimal
+   lowercase hex digits. A non-canonical value refuses. */
+static void ex_f_val(ExPrinter *p, const ExNode *n, int infer) {
+  const ExNode *tag;
+  uint64_t w[4];
+  uint32_t j;
+  int ok = n->argc == 5u && n->args[0] != NULL && n->args[0]->tag == EX_TAG_OP &&
+           n->args[0]->op_sub == EX_OP_PLAIN && n->args[0]->argc == 0u && n->args[0]->name != NULL;
+  for (j = 1u; j < 5u && ok; j++) ok = n->args[j] != NULL && n->args[j]->tag == EX_TAG_NAT;
+  if (!ok) {
+    ex_refuse(p, "field literal");
+    return;
+  }
+  tag = n->args[0];
+  for (j = 0u; j < 4u; j++) w[j] = n->args[1u + j]->num;
+  if (ex_same(tag->name, "BN254")) {
+    Fe fe;
+    char ef_buf[67];
+    if (!fr_from_u64x4(&fe, w)) {
+      ex_refuse(p, "field literal");
+      return;
+    }
+    fr_to_hex(ef_buf, &fe);
+    if (infer) {
+      if (!ex_ascribe_open(p, "F", "BN254")) return;
+      ex_put(p->out, ef_buf);
+      ex_putc(p->out, ')');
+      return;
+    }
+    ex_put(p->out, ef_buf);
+    return;
+  }
+  if (ex_same(tag->name, "Goldilocks")) {
+    char ef_buf[19];
+    if (w[0] >= FG_MODULUS || w[1] != 0u || w[2] != 0u || w[3] != 0u) {
+      ex_refuse(p, "field literal");
+      return;
+    }
+    fg_to_hex(ef_buf, w[0]);
+    if (infer) {
+      if (!ex_ascribe_open(p, "F", "Goldilocks")) return;
+      ex_put(p->out, ef_buf);
+      ex_putc(p->out, ')');
+      return;
+    }
+    ex_put(p->out, ef_buf);
+    return;
+  }
+  ex_refuse(p, "field literal");
+}
+
+static int ex_arg_infer(const ExNode *n, uint32_t idx, int infer) {
+  if (n->op_sub != EX_OP_PLAIN || n->name == NULL) return 0;
+  if (idx == 0u && (ex_same(n->name, "first") || ex_same(n->name, "second") ||
+                    ex_same(n->name, "witness") || ex_same(n->name, "payload")))
+    return 1;
+  if (idx == 2u && (ex_same(n->name, "option") || ex_same(n->name, "either")))
+    return 1;
+  if ((idx == 1u || idx == 2u) && (ex_same(n->name, "boolIf") || ex_same(n->name, "flagIf")))
+    return infer;
+  if ((idx == 0u || idx == 1u) && (ex_same(n->name, "option") || ex_same(n->name, "either")))
+    return infer;
+  if (ex_same(n->name, "pair") || ex_same(n->name, "some") || ex_same(n->name, "inl") ||
+      ex_same(n->name, "inr") || ex_same(n->name, "pack") || ex_same(n->name, "nonZero") ||
+      ex_same(n->name, "nonZeroValue"))
+    return infer;
+  return 0;
+}
+
+static void ex_op_print(ExPrinter *p, const ExNode *n, int infer) {
   const char *word;
   uint32_t i;
+  if (ex_is_f_val(n)) {
+    ex_f_val(p, n, infer);
+    return;
+  }
   if (n->op_sub == EX_OP_PLAIN && ex_same(n->name, "system")) {
     ex_system(p, n);
     return;
@@ -1027,7 +1129,7 @@ static void ex_op_print(ExPrinter *p, const ExNode *n) {
     /* OP_FOLD_FAMILY stores the result type at args[argc - 2], before the scrutinee. */
     if (n->op_sub == EX_OP_FOLD && i == n->argc - 2u) continue;
     ex_putc(p->out, ' ');
-    ex_print(p, n->args[i], EX_LV_ATOM);
+    ex_print_ctx(p, n->args[i], EX_LV_ATOM, ex_arg_infer(n, i, infer));
   }
 }
 
@@ -1131,7 +1233,7 @@ static int ex_app_sugar(ExPrinter *p, const ExNode *n) {
   return 0;
 }
 
-static void ex_shape(ExPrinter *p, const ExNode *n) {
+static void ex_shape(ExPrinter *p, const ExNode *n, int infer) {
   switch (n->tag) {
     case EX_TAG_NONE:
       ex_refuse(p, "absent node");
@@ -1155,10 +1257,10 @@ static void ex_shape(ExPrinter *p, const ExNode *n) {
       ex_word(p, n);
       return;
     case EX_TAG_LAM:
-      ex_lam(p, n);
+      ex_lam(p, n, infer);
       return;
     case EX_TAG_PLAM:
-      ex_plam(p, n);
+      ex_plam(p, n, infer);
       return;
     case EX_TAG_PI:
       ex_pi(p, n);
@@ -1181,7 +1283,7 @@ static void ex_shape(ExPrinter *p, const ExNode *n) {
       ex_pathp(p, n);
       return;
     case EX_TAG_OP:
-      ex_op_print(p, n);
+      ex_op_print(p, n, infer);
       return;
     case EX_TAG_IZERO:
       ex_put(p->out, "i0");
@@ -1207,7 +1309,7 @@ static void ex_shape(ExPrinter *p, const ExNode *n) {
   ex_refuse(p, "unknown node tag");
 }
 
-static void ex_print(ExPrinter *p, const ExNode *n, ExLevel need) {
+static void ex_print_ctx(ExPrinter *p, const ExNode *n, ExLevel need, int infer) {
   int paren;
   if (p->shape != NULL || p->out->oom) return;
   if (n == NULL) {
@@ -1216,7 +1318,7 @@ static void ex_print(ExPrinter *p, const ExNode *n, ExLevel need) {
   }
   paren = ex_level(n) < need;
   if (paren) ex_putc(p->out, '(');
-  ex_shape(p, n);
+  ex_shape(p, n, infer);
   if (paren) ex_putc(p->out, ')');
 }
 

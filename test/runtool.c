@@ -1,4 +1,4 @@
-/* Run budgets are independent of the fuel left by checking or prior calls. */
+/* Run budgets and wrapper transport use the same checked front end as langc. */
 #include <stdio.h>
 #include <string.h>
 
@@ -48,9 +48,36 @@ static int run_fuel(int cached_init) {
   return ok;
 }
 
+static int wrapper_transport(void) {
+  const char *program =
+    "def rotate : Path (Type 0) (Fin 3) (Fin 3) :=\n"
+    "  ua (Fin 3) (Fin 3) (isoToEquiv (Fin 3) (Fin 3) (fun (r : Fin 3) => finAdd 3 r 1)\n"
+    "    (fun (r : Fin 3) => finAdd 3 r 2) (fun (k : Fin 3) => refl) (fun (k : Fin 3) => refl))\n"
+    "def stmtMoved : Stmt (Fin 3) := transp (fun (i : I) => Stmt (rotate @ i)) i0 (mkStmt (Fin 3) 0)\n"
+    "def stmtBeta : Path (Fin 3) (stmtPub (Fin 3) stmtMoved) 1 := refl\n"
+    "def witnessMoved : Witness (Fin 3) := transp (fun (i : I) => Witness (rotate @ i)) i0 (mkWitness (Fin 3) 0)\n"
+    "def witnessBeta : Path (Fin 3) (witnessVal (Fin 3) witnessMoved) 1 := refl\n";
+  Arena arena;
+  Diag diag;
+  DeclList decls;
+  Machine machine;
+  int ok;
+  arena_init(&arena, (size_t)1 << 25);
+  diag_init(&diag);
+  ok = front_load(&arena, "wrapper-transport", program, strlen(program), &decls, &diag)
+    && check_program(&arena, &decls, &machine, &diag, CHECK_KIT);
+  if (!ok) {
+    fputs("FAIL wrapper transport\n", stderr);
+    diag_print(&diag, stderr);
+  }
+  arena_release(&arena);
+  return ok;
+}
+
 int main(void) {
   int ok = run_fuel(0);
   ok &= run_fuel(1);
+  ok &= wrapper_transport();
   if (ok) puts("run fuel regressions: passed");
   return ok ? 0 : 1;
 }
