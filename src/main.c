@@ -41,6 +41,7 @@ typedef struct {
   const char *script_path;
   const char *out_path;
   int runtime;
+  BuildTarget target; /* S5 U2: BUILD_EVM unless --wasm or --esm */
   int json;
   CheckMode mode; /* orbit-lang S3: --kit selects the kit mode */
   const char *db_path; /* S3 U4: --db PATH, default DB_DEFAULT_PATH */
@@ -68,7 +69,7 @@ static int usage(FILE *err) {
         "       langc [--kit] run PROG SCRIPT\n"
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG [--text]\n"
-        "       langc [--kit] build PROG [-o OUT] [--runtime]\n"
+        "       langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | -o OUT] [--runtime]\n"
         "       langc [--kit] [--db PATH] add PROG\n"
         "       langc [--kit] [--db PATH] export DIR\n"
         "       langc [--kit] [--db PATH] rename OLD NEW\n"
@@ -88,16 +89,50 @@ static int find_command(const char *word, Command *out) {
   return 0;
 }
 
-static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) {
-  for (int i = 3; i < argc; i++) {
-    int is_out = strcmp(argv[i], "-o") == 0 && i + 1 < argc;
-    int is_runtime = strcmp(argv[i], "--runtime") == 0;
-    if (!is_out && !is_runtime) return diag_fail(diag, "USAGE", NULL, "unknown build argument '%s'", argv[i]);
-    opt->out_path = is_out ? argv[i + 1] : opt->out_path;
-    opt->runtime |= is_runtime;
-    i += is_out;
+/* The target flags of `langc build` (Q-S5-2). -o is the EVM alias of the S4
+   CLI. --native and --c99 are not S5 targets, so they are USAGE. */
+static const struct {
+  const char *flag;
+  BuildTarget target;
+} BUILD_FLAGS[] = {
+  {"--evm", BUILD_EVM},
+  {"--wasm", BUILD_WASM},
+  {"--esm", BUILD_ESM},
+  {"-o", BUILD_EVM},
+};
+
+static int find_build_flag(const char *word, BuildTarget *out) {
+  for (size_t i = 0; i < sizeof BUILD_FLAGS / sizeof BUILD_FLAGS[0]; i++) {
+    if (strcmp(BUILD_FLAGS[i].flag, word) == 0) {
+      *out = BUILD_FLAGS[i].target;
+      return 1;
+    }
   }
-  return 1;
+  return 0;
+}
+
+/* `langc build PROG` takes at most one target flag, with OUT after it. With
+   no target flag, the EVM code goes to stdout. --runtime is only for EVM. */
+static int parse_build_options(int argc, char **argv, Options *opt, Diag *diag) {
+  int targets = 0;
+  for (int i = 3; i < argc; i++) {
+    BuildTarget target = BUILD_EVM;
+    int is_target = find_build_flag(argv[i], &target);
+    int is_runtime = strcmp(argv[i], "--runtime") == 0;
+    if (!is_target && !is_runtime) return diag_fail(diag, "USAGE", NULL, "unknown build argument '%s'", argv[i]);
+    if (is_target && (i + 1 >= argc || argv[i + 1][0] == '-'))
+      return diag_fail(diag, "USAGE", NULL, "%s needs an output path", argv[i]);
+    if (is_target && targets > 0)
+      return diag_fail(diag, "USAGE", NULL, "build takes one target flag; '%s' is a second one", argv[i]);
+    opt->target = is_target ? target : opt->target;
+    opt->out_path = is_target ? argv[i + 1] : opt->out_path;
+    opt->runtime |= is_runtime;
+    targets += is_target;
+    i += is_target;
+  }
+  return opt->runtime && opt->target != BUILD_EVM
+    ? diag_fail(diag, "USAGE", NULL, "--runtime is only for EVM code (--evm, -o, or no target flag)")
+    : 1;
 }
 
 static int parse_options(int argc, char **argv, Options *opt, Diag *diag) {
@@ -309,7 +344,7 @@ static int output_command(Machine *m, const Options *opt, Diag *diag) {
   FILE *code = tmpfile();
   if (code == NULL) return diag_fail(diag, "IO_WRITE", NULL, "tmpfile: %s", strerror(errno)) + 2;
   int status = opt->command == CMD_ABI ? lower_abi(m, code, opt->json)
-    : lower_build(m, opt->runtime ? TARGET_PART_RUNTIME : TARGET_PART_MAIN, code);
+    : lower_build_target(m, opt->target, opt->runtime ? TARGET_PART_RUNTIME : TARGET_PART_MAIN, code);
   if (status != 0) {
     fclose(code);
     return status;

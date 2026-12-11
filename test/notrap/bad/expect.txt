@@ -1,0 +1,13 @@
+unreachable unreachable
+memory-grow memory.grow
+call-indirect call_indirect
+div-no-guard div_u or rem_u with no guard
+rem-no-guard div_u or rem_u with no guard
+no-max memory with no max
+max-above-min memory max is not equal to min
+cyclic-call call target is not below caller
+forward-call call target is not below caller
+data-oob data segment out of memory bounds
+data-neg-offset data segment out of memory bounds
+float-op float opcode
+outside opcode 0x7F outside the list

@@ -15,11 +15,13 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "esm.h"
 #include "evm.h"
 #include "front/check.h"
 #include "ir.h"
 #include "keccak.h"
 #include "lower.h"
+#include "wasm.h"
 
 typedef unsigned char Word[32];
 
@@ -1359,10 +1361,46 @@ int lower_abi(Machine *m, FILE *out, int json) {
   return ferror(out) ? build_status(m, EVM_BUILD_WRITE) : 0;
 }
 
-int lower_build(Machine *m, TargetPart part, FILE *out) {
+/* A LowerPair is two words with no padding, so a row of Pairs is a
+   LowerPair. The array size is -1 (a compile error) if this is false. */
+typedef char lower_pair_is_two_words[sizeof(LowerPair) == 64 ? 1 : -1];
+
+/* S5 U2: one lowering for each target. IS_VIEW comes from the kinds that
+   lower_entries writes. */
+int lower_contract_into(Machine *m, LowerContract *out) {
+  const char **kinds = m->def_count > 0 ? arena_alloc(m->arena, m->def_count * sizeof *kinds) : NULL;
   IrProgram program = {NULL, 0};
   Pairs pairs = {NULL, 0};
-  int refused = lower_contract(m, &program, NULL, &pairs);
+  if (m->def_count > 0 && kinds == NULL) return diag_fail(m->diag, "OOM", NULL, "out of memory") + 1;
+  int refused = lower_contract(m, &program, kinds, &pairs);
   if (refused != 0) return refused;
-  return build_status(m, evm_build(&program, (const unsigned char (*)[64])pairs.at, pairs.count, part, out));
+  int *is_view = program.func_count > 0 ? arena_alloc(m->arena, program.func_count * sizeof *is_view) : NULL;
+  if (program.func_count > 0 && is_view == NULL) return diag_fail(m->diag, "OOM", NULL, "out of memory") + 1;
+  for (size_t k = 0; k < program.func_count; k++) is_view[k] = strcmp(kinds[k], "view") == 0;
+  out->prog = program;
+  out->pairs = (const LowerPair *)pairs.at;
+  out->pair_count = pairs.count;
+  out->is_view = is_view;
+  return 0;
+}
+
+/* The lowering runs before the target choice, so a refused program gives
+   the same diagnostic for each target (S5 U2, U4, U6). */
+int lower_build_target(Machine *m, BuildTarget target, TargetPart part, FILE *out) {
+  LowerContract c;
+  int refused = lower_contract_into(m, &c);
+  if (refused != 0) return refused;
+  switch (target) {
+    case BUILD_EVM:
+      return build_status(m, evm_build(&c.prog, (const unsigned char (*)[64])c.pairs, c.pair_count, part, out));
+    case BUILD_WASM:
+      return wasm_build(&c, out, m->diag);
+    case BUILD_ESM:
+      return esm_build(&c, out, m->diag);
+  }
+  return diag_fail(m->diag, "USAGE", NULL, "unknown build target") + 2;
+}
+
+int lower_build(Machine *m, TargetPart part, FILE *out) {
+  return lower_build_target(m, BUILD_EVM, part, out);
 }

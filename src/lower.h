@@ -9,9 +9,41 @@
 #include "front/core.h"
 #include "target.h"
 
-/* Writes PART of the contract code of the checked program M on OUT as one
-   hex line. Returns 0, 1 after a refusal (REFUSE_LOWER, EVM_SIZE, OOM) or 2
-   after IO_WRITE; each failure writes a diagnostic on M->diag. */
+/* The target of `langc build` (S5, Q-S5-2): one target for each call. */
+typedef enum {
+  BUILD_EVM,  /* --evm OUT, -o OUT, or no target flag: EVM code, hex */
+  BUILD_WASM, /* --wasm OUT: a Wasm 1.0 module (S5 U4) */
+  BUILD_ESM   /* --esm OUT: an ECMAScript module (S5 U6) */
+} BuildTarget;
+
+/* One (slot, value) word pair of the start state, big-endian words. */
+typedef struct {
+  unsigned char slot[32], val[32];
+} LowerPair;
+
+/* The target-neutral lowering of a checked contract (S5 U2). PROG holds one
+   function for each entry and view in source order; IS_VIEW[k] is 1 when
+   function k is a view. PAIRS holds the PAIR_COUNT words of the start
+   state. All of the memory is in the arena of the machine. */
+typedef struct {
+  IrProgram prog;
+  const LowerPair *pairs;
+  size_t pair_count;
+  const int *is_view;
+} LowerContract;
+
+/* Lowers the checked program M into OUT once for all targets. Returns 0, or
+   1 after a refusal (REFUSE_LOWER, OOM) with a diagnostic on M->diag. */
+int lower_contract_into(Machine *m, LowerContract *out);
+
+/* Writes PART of the TARGET code of the checked program M on OUT. The
+   lowering runs first for each target. Returns 0, 1 after a refusal
+   (REFUSE_LOWER, EVM_SIZE, OOM, or PLANNED for a target that is not built
+   yet) or 2 after IO_WRITE; each failure writes a diagnostic on M->diag. */
+int lower_build_target(Machine *m, BuildTarget target, TargetPart part, FILE *out);
+
+/* Writes PART of the EVM contract code of the checked program M on OUT as
+   one hex line: lower_build_target with BUILD_EVM. */
 int lower_build(Machine *m, TargetPart part, FILE *out);
 
 /* Writes the `langc abi` lines of the checked program M on OUT (C-K4-16):

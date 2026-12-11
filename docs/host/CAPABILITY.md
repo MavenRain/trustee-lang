@@ -49,6 +49,30 @@ Slice S2 (2026-12-08) changed the chains after this measurement. `test/run/resid
 - Part 1, deposit 30u (one pull) with mode 0, 1, 2, 3 and no code: 73471, 27441, 73459, 27249, 25184. Withdraw 30u (one pay), same order: 80738, 34708, 80726, 34516, 32461.
 - The other 4 scripts of part 2 use the same gas as in `test/evm.sh`.
 
+## S5 run targets (slice S5, 2026-12-10)
+
+Tools for the 3 run targets of `langc build` (`--evm`, `--wasm`, `--esm`):
+
+- geth `evm` 1.14.12-stable: the EVM column, as in K4 and S4.
+- `wasm-validate` and `wat2wasm` 1.0.39 (WABT): `wasm-validate` checks each
+  built module, and `wat2wasm` builds the `test/notrap/` fixtures.
+- node v23.10.0: runs `test/run-wasm.mjs` and `test/run-esm.mjs`. These are
+  the only Node files of the gate.
+- `build/notraptool` (`test/notraptool.c`): the Wasm no-trap opcode scan.
+- `build/esmtool` (`test/esmtool.c`): the ESM no-`throw` scan.
+
+Results at S5 close:
+
+- The Wasm scans (`build/notraptool` and `wasm-validate`) and the ESM scan
+  (`build/esmtool`) pass on all 14 built EVM contracts and on
+  `examples/retainer.lang` (15 of 15).
+- `test/grid4.sh` compares `langc run`, EVM, Wasm and ESM on the 14 built
+  EVM contracts (4-way), and `langc run`, Wasm and ESM on
+  `examples/retainer.lang` (3-way). Result: `grid4: 56 checked` and
+  `grid4 gate: 0 failures`.
+- `langc build --evm` does not emit `examples/retainer.lang` (SPEC O19). Its
+  EVM column stays open.
+
 ## Open
 
 - A t8n or statetest run with a fixture (two transactions on one pre-state): not done. K4 did not need it: the `run --prestate` path is sufficient for the chain test and the differential test.

@@ -1,0 +1,20 @@
+;; Valid minimal Wasm 1.0 MVP module: env imports, fixed memory, globals,
+;; active in-bounds data segment, and acyclic helper and entry calls.
+(module
+  (import "env" "now" (func $now (param i32)))
+  (import "env" "caller" (func $caller (param i32)))
+  (memory (export "memory") 1 1)
+  (global (export "__args_ptr") i32 (i32.const 0))
+  (global (export "__ret_ptr") i32 (i32.const 1024))
+  (data (i32.const 1056) "trustee")
+  (func $helper (param $p i32) (result i64)
+    (local $x i64)
+    (call $now (local.get $p))
+    (local.set $x (i64.load (local.get $p)))
+    (i64.store (i32.add (local.get $p) (i32.const 8))
+      (i64.rotl (i64.xor (local.get $x) (i64.const 1)) (i64.const 7)))
+    (i64.load (i32.add (local.get $p) (i32.const 8))))
+  (func (export "ping") (result i32)
+    (drop (call $helper (global.get 0)))
+    (call $caller (global.get 1))
+    (i32.const 0)))

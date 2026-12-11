@@ -5,7 +5,7 @@ CFLAGS = -std=c99 -Wall -Werror -Isrc
 CLANG_FLAGS = -std=c99 -Wall -Wextra -Wswitch-enum -Werror -fsyntax-only -Isrc
 FRONT = src/front/base.c src/front/u256.c src/front/lexer.c src/front/parser.c src/front/front.c src/front/contract.c src/front/eval.c src/front/check.c
 TARGET = src/evm.c src/asm.c src/keccak.c
-SRC = src/main.c $(FRONT) $(TARGET) src/lower.c
+SRC = src/main.c $(FRONT) $(TARGET) src/wasm.c src/esm.c src/lower.c
 TOOL = test/asmtool.c $(TARGET)
 FRONT_TOOL = test/fronttool.c $(filter-out src/front/front.c,$(FRONT))
 PATH_TOOL = test/pathtool.c $(filter-out src/front/front.c,$(FRONT))
@@ -14,7 +14,7 @@ TIME_TOOL = test/timetool.c $(FRONT)
 LAW_TOOL = test/lawtool.c $(filter-out src/front/front.c,$(FRONT))
 SLOT_TOOL = test/slottool.c src/keccak.c
 BUILD_TOOL = test/buildtool.c $(TARGET)
-LOWER_TOOL = test/lowertool.c $(FRONT) $(TARGET)
+LOWER_TOOL = test/lowertool.c $(FRONT) $(TARGET) src/wasm.c src/esm.c
 EVM_TOOL = test/evmtool.c src/asm.c src/keccak.c
 EMIT_TOOL = test/emittool.c $(filter-out src/evm.c,$(TARGET))
 DB_SRC = src/db/fr.c src/db/poseidon2.c src/db/db.c src/db/tree.c src/db/store.c src/db/export.c src/db/query.c
@@ -30,7 +30,7 @@ SQLITE_FLAGS = -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DQS=0
 
 .PHONY: build check check-clang clean probe-sqlite
 
-build: build/langc build/asmtool build/fronttool build/runtool build/timetool build/lawtool build/slottool build/buildtool build/evmscantool build/lowertool build/evmtool build/emittool build/pathtool build/dbtool
+build: build/langc build/asmtool build/fronttool build/runtool build/timetool build/lawtool build/slottool build/buildtool build/evmscantool build/lowertool build/evmtool build/emittool build/pathtool build/dbtool build/notraptool build/esmtool
 
 build/domain.c: domain/domain.lang gen/embed.c
 	mkdir -p build
@@ -106,6 +106,14 @@ build/dbtool: test/dbtool.c $(DB_OBJ) $(FRONT) $(HEADERS) build/domain.c build/p
 	mkdir -p build
 	$(TCC) $(CFLAGS) -Ivendor/sqlite -Ibuild -o build/dbtool test/dbtool.c $(DB_OBJ) $(FRONT) build/domain.c build/probe/sqlite3.o
 
+build/notraptool: test/notraptool.c src/wasmop.h
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/notraptool test/notraptool.c
+
+build/esmtool: test/esmtool.c
+	mkdir -p build
+	$(TCC) $(CFLAGS) -o build/esmtool test/esmtool.c
+
 probe-sqlite: build/probe/sqlite-probe
 	@tmp=$$(mktemp -d "$${TMPDIR:-/tmp}/trustee-sqlite.XXXXXXXX") || exit; \
 	trap 'rm -rf "$$tmp"' EXIT; \
@@ -130,8 +138,10 @@ check-clang: build/domain.c build/checker_hash.h
 	$(CC) $(CLANG_FLAGS) -Ivendor/sqlite -Ibuild $(DB_TOOL) build/domain.c
 	$(CC) $(CLANG_FLAGS) $(CHECKER_TOOL)
 	$(CC) $(CLANG_FLAGS) test/evmscantool.c
+	$(CC) $(CLANG_FLAGS) test/notraptool.c
+	$(CC) $(CLANG_FLAGS) test/esmtool.c
 
-check: build/langc build/asmtool build/fronttool build/runtool build/timetool build/lawtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool build/pathtool build/probe/sqlite-probe check-clang build/dbtool build/evmscantool
+check: build/langc build/asmtool build/fronttool build/runtool build/timetool build/lawtool build/slottool build/buildtool build/lowertool build/evmtool build/emittool build/pathtool build/probe/sqlite-probe check-clang build/dbtool build/evmscantool build/notraptool build/esmtool
 	sh test/gate.sh
 	sh test/run.sh
 	sh test/asm.sh
@@ -150,6 +160,11 @@ check: build/langc build/asmtool build/fronttool build/runtool build/timetool bu
 	build/pathtool
 	build/timetool
 	build/lawtool
+	sh test/notrap.sh
+	sh test/wasm.sh
+	sh test/esmtool.sh
+	sh test/esm.sh
+	sh test/grid4.sh
 
 clean:
 	rm -rf build

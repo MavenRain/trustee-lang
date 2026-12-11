@@ -1,0 +1,15 @@
+throw throw is forbidden
+json-parse unguarded JSON.parse
+json-parse-finally unguarded JSON.parse
+num-arith bare number literal
+num-width bare number literal
+div-unguarded unguarded division or remainder
+mod-unguarded unguarded division or remainder
+div-wrong-var unguarded division or remainder
+div-loose-eq unguarded division or remainder
+eval eval is forbidden
+function-ctor Function is forbidden
+new-error new Error is forbidden
+import-dyn dynamic import is forbidden
+div-assign unguarded division or remainder
+mod-assign unguarded division or remainder

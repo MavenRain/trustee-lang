@@ -483,7 +483,24 @@ makes an empty database file before the `no name` refusal; no gate row
 covers the truncation branch of `query_rows` (`QueryEnv.out_limit` is 0 in
 each U7 call); with two names at one hash, `store_finals` finds a member
 by its first outside name only; no gate row covers the `recheck == NULL`
-refusal ("repoint with dependents"); the retainer EVM rows above. Next: S5.
+refusal ("repoint with dependents"); the retainer EVM rows above.
+
+Status 2026-12-10: S5 is done (units U1 to U8). The rulings are `Q-S5-1` to
+`Q-S5-7`. `langc build` has the run targets `--evm OUT`, `--wasm OUT` and
+`--esm OUT`, one target for each call. S5 gate: `make check` exit 0 with all
+S4 counts unchanged (230 check refusals, 4 kit-only refusals, 266 evals, 131
+EVM chain steps, 31 dispatch checks, 43 emit execution regressions, 17598
+time grid checks, 3990 U256 law grid checks, `db: 68 checks` and `evmscan:
+29 checked`), 149 build checks, 17 `notrap` checks, 41 `wasm` checks, 20
+`esmtool` checks, 42 `esm` checks and `grid4: 56 checked` with 0 failures.
+`build/notraptool` with `wasm-validate`, and `build/esmtool`, pass on all 14
+built EVM contracts and on `examples/retainer.lang` (15 of 15). The 4-way
+grid (`langc run`, EVM, Wasm, ESM) has 0 mismatches on the 14 built EVM
+contracts, and the 3-way row (`langc run`, Wasm, ESM) has 0 mismatches on
+`examples/retainer.lang`. The U8 replay of the U2 to U7 mutant scripts
+killed 18 of 18 mutants. The EVM column of `examples/retainer.lang` stays
+open (`Q-S4-U12-3`, SPEC O19). The 4 other open items of the S4 status
+continue after S5 with no change. Next: S6.
 
 ## 10. Open questions for S1
 

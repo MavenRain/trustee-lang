@@ -332,6 +332,17 @@ One target flag per `langc build PROG <TARGET> OUT` call. Run targets `--native`
 and `--c99` are excluded (`design/DESIGN.md` section 5, Q1); `langc eval`
 is the reference evaluator for differential checks.
 
+From S5 the run target flags are `--evm OUT`, `--wasm OUT` and `--esm OUT`
+(Q-S5-2). `-o OUT` and a bare `langc build PROG` stay as EVM aliases.
+`--runtime` is legal only with the EVM target. `langc build` refuses
+`--native`, `--c99`, two target flags in one call, and `--runtime` with
+`--wasm` or `--esm`. `langc abi` stays a separate command. A refused build
+does not create or change `OUT`: `src/main.c` writes to a temporary file and
+copies it to `OUT` only on status 0. `lower_build_target` of `src/lower.c`
+makes one `LowerContract` (the IR program, the initial storage pairs and the
+view flags; `src/lower.h`) and gives it to the writer of the selected
+target. `src/ir.h` did not change in S5.
+
 ### 7.1 Run targets (T1)
 
 1. **EVM bytecode (`--evm OUT`)**: emits creation and runtime bytecode plus
@@ -359,7 +370,9 @@ is the reference evaluator for differential checks.
      sharing or common subexpression elimination (CSE) of beta-reduced
      normal forms. The retainer EVM rows move to a post-S4 sharing/CSE
      slice (Q-S4-U12-3, O19). Until then, the `langc run` rows of
-     `test/run/retainer.script` cover the retainer entries.
+     `test/run/retainer.script` cover the retainer entries. From S5, the
+     Wasm and ESM columns of the 3-way `retainer` row of `test/grid4.sh`
+     also cover them (Q-S5-6).
    - **Checks-effects-interactions and ERC-20**: state writes precede token
      `CALL`s. `pay` and `pull` items in `List Out` lower to `IR_STMT_CALL`
      (`transfer` and `transferFrom`) executed after all `SSTORE`s; the EVM
@@ -419,12 +432,60 @@ is the reference evaluator for differential checks.
    - **Proof erasure**: Cubical domain path proofs erase before lowering.
      Governance proofs do not erase: `amend` invokes the on-chain STARK
      verifier before updating policy history.
-2. **Wasm module (`--wasm OUT`)**: no-trap Wasm MVP module (port of
-   `notary-lang` S2/S5), checked by `build/notraptool` opcode scan and
-   4-way differential grid against `langc eval`.
-3. **JS ES module (`--esm OUT`)**: `BigInt` words, total decode, zero
-   `throw` and zero unguarded `JSON.parse` (port of `notary-lang` S5),
-   checked by `build/esmtool` and differential grid under Node.
+2. **Wasm module (`--wasm OUT`)**: a Wasm 1.0 MVP binary with no trap
+   (Q-S5-3, Q-S5-4; port of `notary-lang` S2/S5).
+   - **Words**: each IR value is one 256-bit little-endian word of 4 `i64`
+     limbs in a fixed 32-byte slot of linear memory. `mul` uses widened
+     32-bit products. `divmod` is a 256-step shift-subtract loop and gives 0
+     for divisor 0, thus the module has no Wasm division trap. The module
+     computes Keccak-256 itself.
+   - **Memory**: one fixed linear memory (`min == max`), exported as
+     `memory`. Arguments are at `__args_ptr` (0, a maximum of 32 words) and
+     the view result is at `__ret_ptr` (1024). The caller gives no pointer.
+   - **Host ABI**: 6 imports from `"env"`: `now`, `caller`, `sload`,
+     `sstore`, `log` and `token_call` (`kind` 0 is `transfer`, `kind` 1 is
+     `transferFrom`; result 1 is success).
+   - **Exports**: `__init` writes each initial storage pair through
+     `sstore`. Each entry and view is one function with result `i32`: 0 for
+     success, or a refusal code of the table above (2 `DIRTY_ARG`, 4
+     `TOKEN_CALL`, 5 `LIST_FULL`, 6 `NONE`, `16 + i`).
+   - **Scans**: `build/notraptool` (opcode list `src/wasmop.h`) permits no
+     `unreachable`, `memory.grow`, `call_indirect` or float opcode, no
+     unguarded `i64.div_u` or `i64.rem_u`, no call cycle and no data segment
+     out of the memory bounds. `wasm-validate` also checks each module.
+3. **JS ES module (`--esm OUT`)**: one ES module with `BigInt` 256-bit words
+   (`BigInt.asUintN(256, ...)`), no `throw`, and Keccak-256 in the module
+   (Q-S5-3; port of `notary-lang` S5).
+   - **Host ABI**: each export takes a `host` object with the same 6 hooks
+     as the Wasm target.
+   - **Exports**: `initStorage` (the initial storage pairs), `__init(host)`
+     and one function for each entry and view. Each function returns
+     `[status, value]`: `[0n, 0n]` for stop, `[0n, value]` for a view result
+     and `[code, 0n]` for a refusal.
+   - **Scan**: `build/esmtool` permits no `throw`, `eval`, `Function`,
+     `new` of an `Error` type, dynamic `import(`, unguarded `JSON.parse`,
+     `/=`, `%=`, unguarded `/` or `%`, and no bare number that is not a
+     `BigInt`. The widths in `BigInt.asUintN(64, ...)`,
+     `BigInt.asUintN(256, ...)` and `new BigUint64Array(W)` are the
+     exceptions.
+
+**Host rollback (Q-S5-3).** On Wasm and ESM the host makes a snapshot of
+contract storage, token balances and logs before each call. It keeps the
+changes on status 0 and restores the snapshot on a nonzero refusal code.
+`test/run-wasm.mjs` and `test/run-esm.mjs` are the two thin drivers that do
+this in the gate. They are the only Node files of the gate (Q-S5-1). Shell
+scripts and C tools do all comparison and scan work.
+
+**Differential grid (Q-S5-5, Q-S5-6, Q-S5-7).** `test/grid4.sh` compares
+`langc run`, EVM, Wasm and ESM on all 14 built EVM contracts: the 10
+`test/evm.sh` chains, `contract`, `sum-call`, `state-no-history`, the 21
+mock ERC-20 rows of `test/diff.sh` (modes 0, 1, 2, 3, 4 and no code),
+initial storage, and 5 dirty argument refusals. The EVM column is the
+`geth evm` path of S4 (`test/evmchain.sh`), and `test/evmtool.c` stays the
+`IR_OP_KECCAK` unit test. `examples/retainer.lang` is a 3-way row
+(`langc run`, Wasm, ESM) on `test/run/retainer.script`; its EVM column stays
+open (O19). At S5 close the grid has 56 checks and 0 failures, and the Wasm
+and ESM scans pass on 15 of 15 programs.
 
 ### 7.2 Proof forms (T2) and the governance proof path
 
@@ -477,7 +538,9 @@ is the reference evaluator for differential checks.
 - **Host and tools**: `tcc-evm-contract` kit seeded from `lang-template`
   `5265a2a` (seed commit `24b3833`). Compiler host: `tcc 0.9.28rc
   2026-09-04 mob@0fb54300 (AArch64 Darwin)`. Syntax check: `Apple clang
-  21.0.0`. EVM test runner: `geth evm 1.14.12-stable`. Vendored SQLite:
+  21.0.0`. EVM test runner: `geth evm 1.14.12-stable`. Wasm and ESM test
+  tools (S5): `node v23.10.0`, and `wasm-validate` and `wat2wasm` of WABT
+  `1.0.39`. Vendored SQLite:
   `3.54.1` (`vendor/sqlite/PIN`, copied from `notary-lang` `2f8bab8`, built
   with `-DSQLITE_DISABLE_INTRINSIC`).
 - **Probe facts setting design (`probe/CAPABILITY.md`)**:
@@ -504,9 +567,11 @@ is the reference evaluator for differential checks.
   -Werror`, `clang -std=c99 -Wall -Wextra -Wswitch-enum -Werror`, all kit
   shell and C gates (examples, parse/check/lower/run/build/dispatch/evm/
   mock/diff, `sqlite-probe` requiring `foreign_keys 1`, and the em-dash and
-  en-dash scan outside `design/DESIGN.md`). Later slices add `notraptool`,
-  `esmtool`, `sattool`, `rvtool`, `govtool`, zkml validation, and native +
-  on-chain STARK verification.
+  en-dash scan outside `design/DESIGN.md`). S5 added `test/notrap.sh`
+  (`build/notraptool`), `test/wasm.sh`, `test/esmtool.sh`
+  (`build/esmtool`), `test/esm.sh` and `test/grid4.sh`. Later slices add
+  `sattool`, `rvtool`, `govtool`, zkml validation, and native + on-chain
+  STARK verification.
 
 ## 9. Open items
 
@@ -601,7 +666,9 @@ is the reference evaluator for differential checks.
   alone, and three views are approximately 20 KB each. A post-S4 slice adds
   sharing or CSE to `src/lower.c` and then adds the retainer EVM rows
   (build, dispatch, gas bound and opcode scan). Until then the `langc run`
-  rows of `test/run/retainer.script` cover the retainer entries.
+  rows of `test/run/retainer.script` cover the retainer entries. S5 added
+  the Wasm and ESM columns for `retainer.lang` (3-way row of
+  `test/grid4.sh`, Q-S5-6). The EVM column stays open.
 
 ## 10. Milestones
 
@@ -655,4 +722,18 @@ checked`, 31 dispatch checks, 131 EVM chain steps, 15 mock rows, 29 diff rows
 and 43 emit execution regressions. The grid checks pass with 17598 time checks
 and 3990 U256 law checks. A full replay of 33 mutants across U2 to U12 killed
 33 of 33. Retainer EVM rows defer to a post-S4 lowering sharing/CSE slice
-(O19). Next: S5.
+(O19).
+
+S5 is done (2026-12-10, units U1 to U8; rulings `Q-S5-1` to `Q-S5-7`).
+`langc build` has the run targets `--evm`, `--wasm` and `--esm` (sections 7
+and 7.1). `make check` gives exit 0 with 47 examples, 19 parse refusals, 230
+check refusals, 4 kit-only refusals, 266 evals, `db: 68 checks` and `i3
+excluded names: 0 hits`. The S4 target and tool gates pass with 8 runs, 10
+run refusals, `evmscan: 29 checked`, 4 builds, 21 lower refusals, 149 build
+checks, 31 dispatch checks, 131 EVM chain steps, 15 mock rows, 29 diff rows,
+43 emit execution regressions, 17598 time checks and 3990 U256 law checks.
+The S5 gates pass with 17 `notrap` checks, 41 `wasm` checks, 20 `esmtool`
+checks, 42 `esm` checks and `grid4: 56 checked` with 0 failures. The Wasm
+and ESM scans pass on 15 of 15 programs. The U8 replay of the U2 to U7
+mutant scripts killed 18 of 18 mutants. The EVM column of
+`examples/retainer.lang` stays open (O19). Next: S6.

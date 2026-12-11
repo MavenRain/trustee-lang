@@ -116,6 +116,113 @@ build/langc --kit build test/lower/option.lang -o "$tmp/absent.hex" 2>/dev/null 
 expect 'refused new -o exit' 1 "$status"
 expect 'refused new -o file' absent "$([ -e "$tmp/absent.hex" ] && echo present || echo absent)"
 
+# S5 U2 (Q-S5-2): --evm OUT writes the bytes of -o OUT and of stdout, with
+# and without --runtime, and build/evmscantool passes both. A refused --evm
+# build keeps an existing OUT and makes no new OUT.
+build/langc --kit build examples/contract.lang >"$tmp/c-bare.hex"
+build/langc --kit build examples/contract.lang -o "$tmp/c-legacy.hex"
+build/langc --kit build examples/contract.lang -o "$tmp/c-legacy.rt.hex" --runtime
+status=0
+build/langc --kit build examples/contract.lang --evm "$tmp/c.hex" >"$tmp/out" || status=$?
+expect '--evm exit' 0 "$status"
+expect '--evm bytes' same "$(cmp -s "$tmp/c-legacy.hex" "$tmp/c.hex" && echo same || echo different)"
+expect '--evm bare bytes' same "$(cmp -s "$tmp/c-bare.hex" "$tmp/c.hex" && echo same || echo different)"
+expect '--evm stdout' 0 "$(wc -c <"$tmp/out" | tr -d ' ')"
+status=0
+build/langc --kit build examples/contract.lang --evm "$tmp/c.rt.hex" --runtime || status=$?
+expect '--evm --runtime exit' 0 "$status"
+expect '--evm --runtime bytes' same "$(cmp -s "$tmp/c-legacy.rt.hex" "$tmp/c.rt.hex" && echo same || echo different)"
+status=0
+build/evmscantool "$tmp/c.rt.hex" "$tmp/c.hex" >"$tmp/scan.out" 2>&1 || status=$?
+expect '--evm evmscan' 0 "$status"
+cp "$tmp/ref.hex" "$tmp/existing.hex"
+status=0
+build/langc --kit build test/lower/option.lang --evm "$tmp/existing.hex" 2>/dev/null || status=$?
+expect 'refused --evm exit' 1 "$status"
+expect 'refused --evm keeps file' same "$(cmp -s "$tmp/ref.hex" "$tmp/existing.hex" && echo same || echo different)"
+rm -f "$tmp/absent.hex"
+status=0
+build/langc --kit build test/lower/option.lang --evm "$tmp/absent.hex" 2>/dev/null || status=$?
+expect 'refused new --evm exit' 1 "$status"
+expect 'refused new --evm file' absent "$([ -e "$tmp/absent.hex" ] && echo present || echo absent)"
+
+# S5 U4/U6: --wasm OUT and --esm OUT write validated modules; a refused build
+# keeps an existing OUT and makes no new OUT.
+rm -f "$tmp/c.wasm"
+status=0
+build/langc --kit build examples/contract.lang --wasm "$tmp/c.wasm" >"$tmp/out" 2>"$tmp/err" || status=$?
+expect '--wasm exit' 0 "$status"
+expect '--wasm stdout' 0 "$(wc -c <"$tmp/out" | tr -d ' ')"
+status=0
+wasm-validate "$tmp/c.wasm" >"$tmp/scan.out" 2>&1 || status=$?
+expect '--wasm validate' 0 "$status"
+status=0
+build/notraptool "$tmp/c.wasm" >"$tmp/scan.out" 2>&1 || status=$?
+expect '--wasm notrap' 0 "$status"
+cp "$tmp/c.wasm" "$tmp/existing.wasm"
+status=0
+build/langc --kit build test/lower/option.lang --wasm "$tmp/existing.wasm" >/dev/null 2>"$tmp/err" || status=$?
+expect '--wasm lowering exit' 1 "$status"
+expect '--wasm lowering code' "$(awk '$1 == "option.lang" { print $2 }' test/lower/expect.txt)" "$(head -n 1 "$tmp/err" | awk -F': ' '{ print $2 }')"
+expect '--wasm refused keeps file' same "$(cmp -s "$tmp/c.wasm" "$tmp/existing.wasm" && echo same || echo different)"
+rm -f "$tmp/absent.wasm"
+status=0
+build/langc --kit build test/lower/option.lang --wasm "$tmp/absent.wasm" >/dev/null 2>"$tmp/err" || status=$?
+expect '--wasm refused new file' absent "$([ -e "$tmp/absent.wasm" ] && echo present || echo absent)"
+
+rm -f "$tmp/c.mjs"
+status=0
+build/langc --kit build examples/contract.lang --esm "$tmp/c.mjs" >"$tmp/out" 2>"$tmp/err" || status=$?
+expect '--esm exit' 0 "$status"
+expect '--esm stdout' 0 "$(wc -c <"$tmp/out" | tr -d ' ')"
+status=0
+build/esmtool "$tmp/c.mjs" >"$tmp/scan.out" 2>&1 || status=$?
+expect '--esm esmtool' 0 "$status"
+status=0
+node --check "$tmp/c.mjs" >"$tmp/scan.out" 2>&1 || status=$?
+expect '--esm node check' 0 "$status"
+cp "$tmp/c.mjs" "$tmp/existing.mjs"
+status=0
+build/langc --kit build test/lower/option.lang --esm "$tmp/existing.mjs" >/dev/null 2>"$tmp/err" || status=$?
+expect '--esm lowering exit' 1 "$status"
+expect '--esm lowering code' "$(awk '$1 == "option.lang" { print $2 }' test/lower/expect.txt)" "$(head -n 1 "$tmp/err" | awk -F': ' '{ print $2 }')"
+expect '--esm refused keeps file' same "$(cmp -s "$tmp/c.mjs" "$tmp/existing.mjs" && echo same || echo different)"
+rm -f "$tmp/absent.mjs"
+status=0
+build/langc --kit build test/lower/option.lang --esm "$tmp/absent.mjs" >/dev/null 2>"$tmp/err" || status=$?
+expect '--esm refused new file' absent "$([ -e "$tmp/absent.mjs" ] && echo present || echo absent)"
+
+# usage_row NAME ARGS...: `langc build examples/contract.lang ARGS` is USAGE
+# (exit 2) and makes no OUT (Q-S5-2).
+usage_row() {
+  name=$1
+  shift
+  rm -f "$tmp/u1.out" "$tmp/u2.out"
+  status=0
+  build/langc --kit build examples/contract.lang "$@" >"$tmp/out" 2>"$tmp/err" || status=$?
+  expect "usage $name exit" 2 "$status"
+  expect "usage $name code" USAGE "$(head -n 1 "$tmp/err" | awk -F': ' '{ print $2 }')"
+  expect "usage $name files" absent "$([ -e "$tmp/u1.out" ] || [ -e "$tmp/u2.out" ] && echo present || echo absent)"
+}
+usage_row 'evm wasm' --evm "$tmp/u1.out" --wasm "$tmp/u2.out"
+usage_row 'evm esm' --evm "$tmp/u1.out" --esm "$tmp/u2.out"
+usage_row 'wasm esm' --wasm "$tmp/u1.out" --esm "$tmp/u2.out"
+usage_row 'o evm' -o "$tmp/u1.out" --evm "$tmp/u2.out"
+usage_row 'o wasm' -o "$tmp/u1.out" --wasm "$tmp/u2.out"
+usage_row 'o esm' -o "$tmp/u1.out" --esm "$tmp/u2.out"
+usage_row 'evm evm' --evm "$tmp/u1.out" --evm "$tmp/u2.out"
+usage_row 'o o' -o "$tmp/u1.out" -o "$tmp/u2.out"
+usage_row 'wasm runtime' --wasm "$tmp/u1.out" --runtime
+usage_row 'runtime esm' --runtime --esm "$tmp/u1.out"
+usage_row 'native' --native "$tmp/u1.out"
+usage_row 'native bare' --native
+usage_row 'c99' --c99 "$tmp/u1.out"
+usage_row 'evm no out' --evm
+usage_row 'wasm no out' --wasm
+usage_row 'esm no out' --esm
+usage_row 'o no out' -o
+usage_row 'evm flag as out' --evm --runtime
+
 # A failed write to stdout (a read-only descriptor) is IO_WRITE, exit 2.
 status=0
 build/langc --kit build examples/storage.lang 1<"$tmp/ref.hex" 2>"$tmp/err" || status=$?
