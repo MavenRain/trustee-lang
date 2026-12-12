@@ -1,0 +1,44 @@
+-- The outer case can pass a value, stop at none or continue to a second case.
+def chooseSome : Flag -> Nat -> Nat :=
+  fun (f : Flag) (n : Nat) => option 17 (fun (x : Nat) => x) (flagIf f (some n) none)
+def chooseYes : Path Nat (chooseSome flagYes 4) 4 := refl
+def chooseNo : Path Nat (chooseSome flagNo 4) 17 := refl
+
+def noNumber : Option Nat := none
+def nestedMap : Flag -> Flag -> Nat -> Flag :=
+  fun (f g : Flag) (n : Nat) => option flagNo (fun (x : Flag) => x)
+    (map (fun (y : Nat) => natEq y 9)
+      (bind (flagIf f (some n) none)
+        (fun (x : Nat) => flagIf g noNumber (some (natSub x 1)))))
+def mapped : Path Flag (nestedMap flagYes flagNo 10) flagYes := refl
+def innerNone : Path Flag (nestedMap flagYes flagYes 10) flagNo := refl
+def outerNone : Path Flag (nestedMap flagNo flagNo 10) flagNo := refl
+
+-- An option can return an option. A missing input selects the inner fallback.
+def replaceMissing : Flag -> Flag -> Nat -> Nat :=
+  fun (f g : Flag) (n : Nat) => option 13 (fun (x : Nat) => x)
+    (option (some 5) (fun (x : Nat) => flagIf g (some x) none)
+      (flagIf f (some n) none))
+def replaced : Path Nat (replaceMissing flagNo flagNo 12) 5 := refl
+def skipped : Path Nat (replaceMissing flagYes flagNo 12) 13 := refl
+def used : Path Nat (replaceMissing flagYes flagYes 12) 12 := refl
+
+-- A product can use the sum only in the branch where the sum fits.
+def twiceSum : Nat -> Nat -> Nat :=
+  fun (a b : Nat) => option 23 (fun (n : Nat) => n)
+    (bind (addFits a b) (fun (s : AddFits a b) =>
+      map (fun (p : MulFits (natAdd a b s) 2) => natMul (natAdd a b s) 2 p)
+        (mulFits (natAdd a b s) 2)))
+def bothFit : Path Nat (twiceSum 4 6) 20 := refl
+def bigSum : Path Nat (twiceSum 18446744073709551615 1) 23 := refl
+def bigProduct : Path Nat (twiceSum 9223372036854775807 1) 23 := refl
+
+-- Keep the first divisor in scope for the second guard and the quotient.
+def twoDivisors : Nat -> Nat -> Nat :=
+  fun (a b : Nat) => option 19 (fun (x : Nat) => x)
+    (bind (nonZero b) (fun (d : NonZero Nat) =>
+      map (fun (r : NonZero Nat) => natDiv (nonZeroValue d) r)
+        (nonZero (natMod a d))))
+def firstZero : Path Nat (twoDivisors 11 0) 19 := refl
+def secondZero : Path Nat (twoDivisors 10 5) 19 := refl
+def twoValues : Path Nat (twoDivisors 11 5) 5 := refl

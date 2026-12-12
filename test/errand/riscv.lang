@@ -1,0 +1,463 @@
+-- Compare the complete builder report with the fixed inventory before any check.
+def fieldAt : Text -> Nat -> Text := fun (row : Text) (n : Nat) => option "" (fun (x : Text) => x) (listGet (textSplit " " row) n)
+
+def label : Text -> Text := fun (row : Text) => fieldAt row 0
+
+def diagnostic : Text -> Text := fun (row : Text) => fieldAt row 3
+
+def knownCode : Text -> Bool := fun (code : Text) => boolOr (boolOr (textEq code "OK") (textEq code "USAGE")) (boolOr (textEq code "RV_ELF") (boolOr (textEq code "RV_OPCODE") (textEq code "RV_ECALL")))
+
+def exitFor : Text -> Int := fun (code : Text) => boolIf (textEq code "OK") 0 (boolIf (textEq code "USAGE") 2 1)
+
+def validRow : Text -> Bool := fun (row : Text) => boolAnd (boolAnd (boolNot (textEq (label row) "")) (knownCode (diagnostic row))) (textEq row "{label row} --check {intToText (exitFor (diagnostic row))} {diagnostic row}")
+
+def once : Text -> List Text -> Bool := fun (name : Text) (names : List Text) => intEq 1 (fold (fun (other : Text) (n : Int) => intAdd n (boolIf (textEq name other) 1 0)) 0 names)
+
+def complete : Int -> List Text -> List Text -> Bool := fun (n : Int) (rows names : List Text) => boolAnd (intEq (natToInt (listLen rows)) n) (fold (fun (row : Text) (ok : Bool) => boolAnd ok (boolAnd (validRow row) (once (label row) names))) true rows)
+
+def records : Text -> List Text := fun (s : Text) => textLines (textTrim s)
+
+def inventory : Int -> Text -> Text -> Bool := fun (n : Int) (expected report : Text) => boolAnd (textEq expected report) (boolAnd (textEq report "{textJoin "\n" (records report)}\n") (complete n (records report) (map label (records report))))
+
+def matches : Text -> Int -> Text -> Text -> Bool := fun (code : Text) (status : Int) (out err : Text) => boolAnd (boolAnd (knownCode code) (intEq status (exitFor code))) (boolAnd (textEq out "") (textEq err (boolIf (textEq code "OK") "" "rvtool: {code}\n")))
+
+def failure : Text -> Int -> Text -> Text -> Text := fun (row : Text) (status : Int) (out err : Text) => "FAIL {row} got {intToText status} stdout=[{out}] stderr=[{err}]\n"
+
+def lawInventory : Path Bool (inventory 2 "one --check 0 OK\ntwo --check 1 RV_ELF\n" "one --check 0 OK\ntwo --check 1 RV_ELF\n") true := refl
+
+def lawMissing : Path Bool (inventory 2 "one --check 0 OK\ntwo --check 1 RV_ELF\n" "one --check 0 OK\n") false := refl
+
+def lawDuplicate : Path Bool (inventory 2 "one --check 0 OK\none --check 1 RV_ELF\n" "one --check 0 OK\none --check 1 RV_ELF\n") false := refl
+
+def lawShort : Path Bool (inventory 2 "one --check 0 OK\n" "one --check 0 OK\n") false := refl
+
+def lawExtra : Path Bool (inventory 1 "one --check 0 OK\n" "one --check 0 OK\ntwo --check 1 RV_ELF\n") false := refl
+
+def lawWrongMode : Path Bool (validRow "one --run 0 OK") false := refl
+
+def lawExtraField : Path Bool (validRow "two --check 1 RV_ELF noise") false := refl
+
+def lawBlank : Path Bool (validRow " --check 0 OK") false := refl
+
+def lawCode : Path Bool (validRow "bad --check 1 OTHER") false := refl
+
+def lawLabel : Path (Prod Text Text) (pair (label "elf --check 1 RV_ELF") (diagnostic "elf --check 1 RV_ELF")) (pair "elf" "RV_ELF") := refl
+
+def lawGood : Path Bool (matches "OK" 0 "" "") true := refl
+
+def lawRefused : Path Bool (matches "OK" 1 "" "rvtool: RV_ELF\n") false := refl
+
+def lawBadImage : Path Bool (matches "RV_ELF" 1 "" "rvtool: RV_ELF\n") true := refl
+
+def lawBadWord : Path Bool (matches "RV_OPCODE" 1 "" "rvtool: RV_OPCODE\n") true := refl
+
+def lawBadCall : Path Bool (matches "RV_ECALL" 1 "" "rvtool: RV_ECALL\n") true := refl
+
+def lawPermissive : Path Bool (matches "RV_ELF" 0 "" "") false := refl
+
+def lawUsage : Path Bool (matches "USAGE" 2 "" "rvtool: USAGE\n") true := refl
+
+def lawWrongExit : Path Bool (matches "RV_ELF" 2 "" "rvtool: RV_ELF\n") false := refl
+
+def lawWrongCode : Path Bool (matches "RV_ECALL" 1 "" "rvtool: RV_OPCODE\n") false := refl
+
+def lawExtraOutput : Path Bool (matches "RV_OPCODE" 1 "x" "rvtool: RV_OPCODE\n") false := refl
+
+def lawExtraError : Path Bool (matches "RV_ELF" 1 "" "rvtool: RV_ELF\nerror\n") false := refl
+
+def lawFailure : Path Text (failure "version --check 1 RV_ELF" 0 "" "") "FAIL version --check 1 RV_ELF got 0 stdout=[] stderr=[]\n" := refl
+
+-- Separate the static inventory from the execution rows. Names are unique
+-- across both parts, even when their modes differ.
+def mode : Text -> Text := fun (row : Text) => fieldAt row 1
+
+def staticRow : Text -> Bool := fun (row : Text) => textEq (mode row) "--check"
+
+def runCode : Text -> Bool := fun (c : Text) => boolOr (knownCode c) (boolOr (boolOr (textEq c "RV_MEM") (textEq c "RV_FUEL")) (boolOr (textEq c "RV_COMMIT") (textEq c "RV_EXIT")))
+
+def runMode : Text -> Bool := fun (m : Text) => boolOr (textEq m "--run") (boolOr (textEq m "--raw-hint") (textEq m "--no-hint"))
+
+def executionRow : Text -> Bool := fun (row : Text) => boolAnd (boolAnd (runMode (mode row)) (runCode (diagnostic row))) (boolAnd (boolNot (textEq (label row) "")) (textEq row "{label row} {mode row} {intToText (exitFor (diagnostic row))} {diagnostic row}"))
+
+def allRuns : List Text -> List Text -> Bool := fun (runs names : List Text) => fold (fun (row : Text) (ok : Bool) => boolAnd ok (boolAnd (executionRow row) (once (label row) names))) true runs
+
+def ordered : Int -> Int -> List Text -> List Text -> List Text -> Bool := fun (n m : Int) (all rows runs : List Text) => boolAnd (complete n rows (map label all)) (boolAnd (intEq (natToInt (listLen runs)) m) (boolAnd (textEq (textJoin "\n" all) (textJoin "\n" (listAppend rows runs))) (allRuns runs (map label all))))
+
+def combined : Int -> Int -> Text -> Text -> Bool := fun (n m : Int) (expected actual : Text) => boolAnd (textEq expected actual) (boolAnd (textEq actual "{textJoin "\n" (records actual)}\n") (ordered n m (records actual) (filter staticRow (records actual)) (filter (fun (row : Text) => boolNot (staticRow row)) (records actual))))
+
+def preflight : Text -> Text := fun (code : Text) => boolIf (boolOr (textEq code "RV_ELF") (textEq code "RV_OPCODE")) code "OK"
+
+def request : Text -> Bytes -> Prod Bytes (List Bytes) := fun (m : Text) (input : Bytes) => boolIf (textEq m "--raw-hint") (pair b"" (cons input nil)) (pair input nil)
+
+def runMatches : Text -> Text -> Int -> Text -> Text -> Bool := fun (code expected : Text) (status : Int) (out err : Text) => boolAnd (boolAnd (runCode code) (intEq status (exitFor code))) (boolAnd (textEq out expected) (boolIf (textEq code "OK") (boolAnd (boolNot (textEq out "")) (textEq err "")) (textEq err "rvtool: {code}\n")))
+
+def lawBoth : Path Bool (combined 1 1 "elf --check 0 OK\na --run 0 OK\n" "elf --check 0 OK\na --run 0 OK\n") true := refl
+
+def lawSharedLabel : Path Bool (combined 1 1 "a --check 0 OK\na --run 0 OK\n" "a --check 0 OK\na --run 0 OK\n") false := refl
+
+def lawMissingRun : Path Bool (combined 1 1 "a --check 0 OK\n" "a --check 0 OK\n") false := refl
+
+def lawChangedRun : Path Bool (combined 1 1 "a --check 0 OK\nb --run 1 RV_MEM\n" "a --check 0 OK\nb --run 1 RV_EXIT\n") false := refl
+
+def lawRunRow : Path (Prod Text Bool) (pair (mode "a --run 1 RV_MEM") (executionRow "a --run 1 RV_MEM")) (pair "--run" true) := refl
+
+def lawRunModes : Path (Prod Bool (Prod Bool Bool)) (pair (executionRow "a --no-hint 0 OK") (pair (executionRow "a --raw-hint 2 USAGE") (executionRow "a --check 0 OK"))) (pair true (pair true false)) := refl
+
+def lawInvalidRun : Path (Prod Bool (Prod Bool Bool)) (pair (executionRow "a --bad 1 RV_EXIT") (pair (executionRow "a --run 2 RV_EXIT") (executionRow "a --run 1 OTHER"))) (pair false (pair false false)) := refl
+
+def lawPreflight : Path (Prod Text (Prod Text Text)) (pair (preflight "RV_MEM") (pair (preflight "RV_ELF") (preflight "USAGE"))) (pair "OK" (pair "RV_ELF" "OK")) := refl
+
+def lawRunInput : Path (Prod Bytes (List Bytes)) (request "--run" b"pick 2 4 9\n") (pair b"pick 2 4 9\n" nil) := refl
+
+def lawRawEmpty : Path (Prod Bytes (List Bytes)) (request "--raw-hint" b"") (pair b"" (cons b"" nil)) := refl
+
+def lawRawData : Path (Prod Bytes (List Bytes)) (request "--raw-hint" b"ff00") (pair b"" (cons b"ff00" nil)) := refl
+
+def lawAbsent : Path (Prod Bytes (List Bytes)) (request "--no-hint" b"") (pair b"" nil) := refl
+
+def lawBatch : Path Bool (runMatches "OK" "0\nRefused\n72623859790382856\n0\n" 0 "0\nRefused\n72623859790382856\n0\n" "") true := refl
+
+def lawRefusal : Path Bool (runMatches "OK" "Refused\n" 0 "Refused\n" "") true := refl
+
+def lawMalformed : Path Bool (runMatches "OK" "status 2\n" 0 "status 2\n" "") true := refl
+
+def lawWrongRecord : Path Bool (runMatches "OK" "status 2\n" 0 "Refused\n" "") false := refl
+
+def lawNoAnswer : Path Bool (runMatches "OK" "" 0 "" "") false := refl
+
+def lawTruncated : Path Bool (runMatches "OK" "1\n" 0 "1" "") false := refl
+
+def lawPartialBatch : Path Bool (runMatches "USAGE" "0\n" 2 "0\n" "rvtool: USAGE\n") true := refl
+
+def lawExtraAnswer : Path Bool (runMatches "USAGE" "0\n" 2 "0\n1\n" "rvtool: USAGE\n") false := refl
+
+def lawDynamic : Path (Prod Bool (Prod Bool (Prod Bool (Prod Bool Bool)))) (pair (runMatches "RV_MEM" "" 1 "" "rvtool: RV_MEM\n") (pair (runMatches "RV_COMMIT" "" 1 "" "rvtool: RV_COMMIT\n") (pair (runMatches "RV_FUEL" "" 1 "" "rvtool: RV_FUEL\n") (pair (runMatches "RV_EXIT" "" 1 "" "rvtool: RV_EXIT\n") (runMatches "RV_ECALL" "" 1 "" "rvtool: RV_ECALL\n"))))) (pair true (pair true (pair true (pair true true)))) := refl
+
+def lawDynamicWrong : Path (Prod Bool (Prod Bool Bool)) (pair (runMatches "RV_MEM" "" 0 "" "") (pair (runMatches "RV_MEM" "" 1 "" "rvtool: RV_ELF\n") (runMatches "RV_MEM" "" 1 "0\n" "rvtool: RV_MEM\n"))) (pair false (pair false false)) := refl
+
+-- The build checks keep path operands separate from the flag list.
+def cliTargets : List Text := textSplit " " "-o --evm --wasm --esm --plonkish --air"
+
+def cliArgs : Text -> Text -> Text -> List Bytes := fun (a b flags : Text) => boolIf (textEq flags "") nil (map (fun (s : Text) => textToBytes (boolIf (textEq s "A") a (boolIf (textEq s "B") b s))) (textSplit " " flags))
+
+def cliBuild : Bool -> Text -> List Bytes -> List Bytes := fun (kit : Bool) (prog : Text) (args : List Bytes) => listAppend (boolIf kit (cons b"build/langc" (cons b"--kit" nil)) (cons b"build/langc" nil)) (cons b"build" (cons (textToBytes prog) args))
+
+-- Take the complete usage block from the independent ABI transcript.
+def cliHelp : Text -> Text := fun (s : Text) => option "" (fun (rest : Text) => option "" (fun (body : Text) => "usage: langc [--kit] check PROG\n{body}") (listGet (textSplit "exit 2\n" rest) 0)) (listGet (textSplit "usage: langc [--kit] check PROG\n" s) 1)
+
+def cliUsage : Text -> Text -> Text := fun (help reason : Text) => "langc: USAGE: -: {reason}\n{help}"
+
+def secondTarget : Text -> Text := fun (flag : Text) => "build takes one target flag; '{flag}' is a second one"
+
+def cliExact : Int -> Text -> Int -> Text -> Text -> Bool := fun (code : Int) (expected : Text) (n : Int) (out err : Text) => boolAnd (intEq code n) (boolAnd (textEq "" out) (textEq expected err))
+
+def sentinelA : Bytes := option b"" (fun (b : Bytes) => b) (hexDecode "00ff52560a8000")
+
+def sentinelB : Bytes := option b"" (fun (b : Bytes) => b) (hexDecode "ff0001800a")
+
+def kept : Bool -> Bytes -> Option Bytes -> Bool := fun (exists : Bool) (expected : Bytes) (observed : Option Bytes) => option (boolNot exists) (fun (b : Bytes) => boolAnd exists (bytesEq b expected)) observed
+
+def rightCount : Int -> List Text -> Bool := fun (n : Int) (names : List Text) => boolAnd (intEq n (natToInt (listLen names))) (fold (fun (name : Text) (ok : Bool) => boolAnd ok (once name names)) true names)
+
+def hasPin : Bytes -> Text -> Bool := fun (b : Bytes) (pin : Text) => textEq (hexEncode (sha256ToBytes (sha256 b))) pin
+
+def lawCliTargets : Path (List Text) cliTargets (cons "-o" (cons "--evm" (cons "--wasm" (cons "--esm" (cons "--plonkish" (cons "--air" nil)))))) := refl
+
+def lawCliOrders : Path (Prod (List Bytes) (List Bytes)) (pair (cliArgs "one a" "two b" "--riscv A --air B") (cliArgs "one a" "two b" "--air B --riscv A")) (pair (cons b"--riscv" (cons b"one a" (cons b"--air" (cons b"two b" nil)))) (cons b"--air" (cons b"two b" (cons b"--riscv" (cons b"one a" nil))))) := refl
+
+def lawCliBuild : Path (Prod (List Bytes) (List Bytes)) (pair (cliBuild true "x" (cliArgs "y" "z" "--riscv A")) (cliBuild false "x" (cliArgs "y" "z" ""))) (pair (cons b"build/langc" (cons b"--kit" (cons b"build" (cons b"x" (cons b"--riscv" (cons b"y" nil)))))) (cons b"build/langc" (cons b"build" (cons b"x" nil)))) := refl
+
+def lawCliHelp : Path Text (cliHelp "prefix\nusage: langc [--kit] check PROG\nmore\nexit 2\n") "usage: langc [--kit] check PROG\nmore\n" := refl
+
+def lawCliUsage : Path Text (cliUsage "help\n" (secondTarget "--riscv")) "langc: USAGE: -: build takes one target flag; '--riscv' is a second one\nhelp\n" := refl
+
+def lawCliExact : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (cliExact 2 "usage\n" 2 "" "usage\n") (pair (cliExact 2 "usage\n" 1 "" "usage\n") (pair (cliExact 2 "usage\n" 2 "x" "usage\n") (cliExact 2 "usage\n" 2 "" "usage")))) (pair true (pair false (pair false false))) := refl
+
+def lawCliPaths : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (kept false sentinelA none) (pair (kept false sentinelA (some b"")) (pair (kept true sentinelA (some sentinelA)) (kept true sentinelA (some sentinelB))))) (pair true (pair false (pair true false))) := refl
+
+def lawCliSentinels : Path (Prod Text Text) (pair (hexEncode sentinelA) (hexEncode sentinelB)) (pair "00ff52560a8000" "ff0001800a") := refl
+
+def lawCliRemoved : Path (Prod Bool Bool) (pair (kept true sentinelA none) (kept true sentinelA (some b""))) (pair false false) := refl
+
+def lawCliCount : Path (Prod Bool Bool) (pair (rightCount 2 (cons "a" (cons "b" nil))) (rightCount 2 (cons "a" nil))) (pair true false) := refl
+
+def lawCliPin : Path (Prod Bool Bool) (pair (hasPin b"abc" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") (hasPin b"abcd" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")) (pair true false) := refl
+
+-- Enumerate calls in stable source and argument order.
+def emptyCalls : List Text := nil
+
+def sizeOfCalls : List Text -> Int := fun (xs : List Text) => natToInt (listLen xs)
+
+def cross : List Text -> List Text -> List Text := fun (left right : List Text) => fold (fun (x : Text) (tail : List Text) => listAppend (map (fun (y : Text) => "{x} {y}") right) tail) emptyCalls left
+
+def named : Text -> List Text -> List Text := fun (name : Text) (args : List Text) => cross (cons name emptyCalls) args
+
+def edges : List Text := textLines "0\n1\n2\n9223372036854775808\n18446744073709551615"
+
+def pairs : List Text := cross edges edges
+
+def selections : List Text := cross (textLines "0\n1\n2\n18446744073709551615") (cross (textLines "0\n4\n18446744073709551615") (textLines "0\n9\n18446744073709551615"))
+
+def entryRows : List Text := listAppend (named "discount" pairs) (listAppend (named "cheap" (textLines "0\n99\n100\n101\n18446744073709551615")) (named "pick" (listAppend selections (textLines "1 72623859790382856 9"))))
+
+def bounds : List Text := textLines "4294967295 4294967297\n4294967296 4294967296\n3 6148914691236517205"
+
+def fitRows : List Text := listAppend (textLines "addEdge\nmulEdge\nmulZero") (listAppend (cross (textLines "addOr\nmulOr\naddSeen\nmulSeen\naddBind\nmulBind") pairs) (cross (textLines "mulOr\nmulBind") bounds))
+
+def thirtyOne : Text := "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31"
+
+def wideCall : Text := "pick32 1 {thirtyOne}"
+
+def divisions : List Text := cross (textLines "divOr\nremOr") (cross (textLines "0\n1\n9\n18446744073709551615") (textLines "0\n1\n2"))
+
+def probeRows : List Text := listAppend divisions (listAppend (named "sameNine" (textLines "0\n8\n9\n18446744073709551615")) (textLines "pick32 0 {thirtyOne}\n{wideCall}"))
+
+def isRefusalCase : Text -> Bool := fun (s : Text) => boolOr (textStartsWith "pick 2 " s) (textStartsWith "pick 18446744073709551615 " s)
+
+def numberLine : Text -> Bool := fun (s : Text) => option false (fun (n : Int) => boolAnd (intLe 0 n) (boolAnd (intLe n 18446744073709551615) (textEq "{intToText n}\n" s))) (textToInt (textTrim s))
+
+def gridModules : List Text -> Bool := fun (names : List Text) => boolAnd (rightCount 3 names) (textEq (textJoin "\n" names) "entries\nfits\nprobe")
+
+def gridInputs : Int -> List Text -> Bool := fun (count : Int) (cases : List Text) => boolAnd (intLe 1 count) (rightCount count cases)
+
+def gridEval : Text -> Int -> Text -> Text -> Bool := fun (row : Text) (n : Int) (out err : Text) => boolAnd (intEq n 0) (boolAnd (textEq err "") (boolIf (isRefusalCase row) (textEq out "Refused\n") (numberLine out)))
+
+def gridBatch : Int -> Text -> Int -> Text -> Text -> Bool := fun (count : Int) (expected : Text) (n : Int) (out err : Text) => boolAnd (intEq count (sizeOfCalls (records out))) (boolAnd (textEq out "{textJoin "\n" (records out)}\n") (runMatches "OK" expected n out err))
+
+-- Keep the call in the transcript. Compare the answer column with all LFs.
+def gridLine : Text -> Text -> Text -> Text := fun (name row out : Text) => "{name} {row} => {out}"
+
+def gridAnswers : Text -> Text := fun (s : Text) => textJoin "" (map (fun (line : Text) => option "invalid\n" (fun (value : Text) => "{value}\n") (listGet (textSplit " => " line) 1)) (records s))
+
+def gridCounts : Int -> Int -> Text -> Bool := fun (numbers refused : Int) (answers : Text) => boolAnd (intEq (intAdd numbers refused) (sizeOfCalls (records answers))) (boolAnd (intEq numbers (sizeOfCalls (filter (fun (line : Text) => numberLine "{line}\n") (records answers)))) (intEq refused (sizeOfCalls (filter (fun (line : Text) => textEq line "Refused") (records answers)))))
+
+def pinBytes : Bytes -> Bytes -> Text -> Text := fun (a b : Bytes) (pin : Text) => boolIf (bytesEq a b) (boolIf (boolAnd (hasPin a pin) (hasPin b pin)) "" "ELF SHA-256") "ELF bytes differ"
+
+def pinError : Text -> Text -> List Bytes -> Text -> Text := fun (firstPath secondPath : Text) (files : List Bytes) (pin : Text) => boolIf (textEq firstPath secondPath) "output paths" (boolIf (intEq (natToInt (listLen files)) 2) (option "build count" (fun (a : Bytes) => option "build count" (fun (b : Bytes) => pinBytes a b pin) (listGet files 1)) (listGet files 0)) "build count")
+
+-- Compare the exact input order, the process result and both complete files.
+def lawGridOrder : Path Text (textJoin "," (cross (textLines "a\nb") (textLines "1\n2"))) "a 1,a 2,b 1,b 2" := refl
+
+def lawGridCases : Path (Prod Int (Prod Int Int)) (pair (sizeOfCalls entryRows) (pair (sizeOfCalls fitRows) (sizeOfCalls probeRows))) (pair 67 (pair 159 30)) := refl
+
+def lawGridWide : Path (Prod Int (Option Text)) (pair (sizeOfCalls (textSplit " " wideCall)) (listGet (textSplit " " wideCall) 1)) (pair 33 (some "1")) := refl
+
+def lawGridModules : Path (Prod Bool (Prod Bool Bool)) (pair (gridModules (textLines "entries\nfits\nprobe")) (pair (gridModules (textLines "entries\nprobe")) (gridModules (textLines "entries\nprobe\nfits")))) (pair true (pair false false)) := refl
+
+def lawGridInputs : Path (Prod Bool (Prod Bool Bool)) (pair (gridInputs 2 (textLines "a\nb")) (pair (gridInputs 2 (textLines "a")) (gridInputs 2 (textLines "a\na")))) (pair true (pair false false)) := refl
+
+def lawGridLines : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (gridBatch 2 "0\n1\n" 0 "0\n1\n" "") (pair (gridBatch 2 "0\n1\n" 0 "0\n1\n1\n" "") (pair (gridBatch 2 "0\n1\n" 0 "0\n1" "") (gridBatch 2 "0\n1\n" 0 "0\n2\n" "")))) (pair true (pair false (pair false false))) := refl
+
+def lawGridShort : Path (Prod Bool Bool) (pair (gridBatch 2 "0\n" 0 "0\n" "") (gridBatch 2 "0\n1\n" 0 "0\n" "")) (pair false false) := refl
+
+def lawGridProcess : Path (Prod Bool Bool) (pair (gridBatch 1 "0\n" 1 "0\n" "") (gridBatch 1 "0\n" 0 "0\n" "noise")) (pair false false) := refl
+
+def lawGridCode : Path (Prod Bool Bool) (pair (runMatches "RV_EXIT" "" 1 "" "rvtool: RV_EXIT\n") (runMatches "RV_EXIT" "" 1 "" "rvtool: RV_COMMIT\n")) (pair true false) := refl
+
+def lawGridFlag : Path (Prod Bool (Prod Bool Bool)) (pair (gridEval "pick 2 4 9" 0 "Refused\n" "") (pair (gridEval "pick 2 4 9" 0 "0\n" "") (gridEval "pick 18446744073709551615 0 1" 0 "Refused\n" ""))) (pair true (pair false true)) := refl
+
+def lawGridNumber : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (gridEval "discount 2 4" 0 "0\n" "") (pair (gridEval "discount 2 4" 1 "0\n" "") (pair (gridEval "discount 2 4" 0 "0\n" "noise") (gridEval "discount 2 4" 0 "Refused\n" "")))) (pair true (pair false (pair false false))) := refl
+
+def lawGridBounds : Path (Prod Bool (Prod Bool (Prod Bool Bool))) (pair (numberLine "18446744073709551615\n") (pair (numberLine "18446744073709551616\n") (pair (numberLine "-1\n") (numberLine "1\n2\n")))) (pair true (pair false (pair false false))) := refl
+
+def lawGridColumn : Path (Prod Text Text) (pair (gridLine "entries" "cheap 101" "0\n") (gridAnswers "entries cheap 101 => 0\nentries pick 2 4 9 => Refused\n")) (pair "entries cheap 101 => 0\n" "0\nRefused\n") := refl
+
+def lawGridCounts : Path (Prod Bool (Prod Bool Bool)) (pair (gridCounts 2 1 "0\nRefused\n1\n") (pair (gridCounts 2 1 "0\n1\n2\n") (gridCounts 2 1 "0\nRefused\nbad\n"))) (pair true (pair false false)) := refl
+
+def lawGridPair : Path (Prod Text (Prod Text Text)) (pair (pinError "a" "b" (cons b"abc" nil) "") (pair (pinError "a" "a" (cons b"abc" (cons b"abc" nil)) "") (pinError "a" "b" (cons b"abc" (cons b"abd" nil)) ""))) (pair "build count" (pair "output paths" "ELF bytes differ")) := refl
+
+def lawGridPin : Path (Prod Text Text) (pair (pinError "a" "b" (cons b"abc" (cons b"abc" nil)) "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") (pinError "a" "b" (cons b"abc" (cons b"abc" nil)) "wrong")) (pair "" "ELF SHA-256") := refl
+
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+
+def report : ExitCode -> Text -> Script ExitCode := fun (code : ExitCode) (msg : Text) => scriptBind (Result StdioErr Unit) ExitCode (writeStdout (textToBytes msg)) (fun (r : Result StdioErr Unit) => scriptPure ExitCode (resultCase StdioErr Unit ExitCode (fun (_ : StdioErr) => exitCodeOf 1) (fun (_ : Unit) => code) r))
+
+def problem : Text -> Script Text := fun (s : Text) => scriptPure Text "FAIL {s}\n"
+
+def invoke : Text -> List Bytes -> Bytes -> Nat -> (Int -> Text -> Text -> Script Text) -> Script Text := fun (name : Text) (args : List Bytes) (input : Bytes) (cap : Nat) (check : Int -> Text -> Text -> Script Text) => option (problem "{name} command") (fun (sp : CmdSpec) => scriptBind ProcResult Text (procRun sp input) (fun (r : ProcResult) => fold (fun (n : Nat) (o e : Bytes) => option (problem "{name} invalid stdout") (fun (out : Text) => option (problem "{name} invalid stderr") (check (natToInt n) out) (bytesToText e)) (bytesToText o)) (fun (_ : Nat) (_ _ : Bytes) => problem "{name} signal") (fun (_ : FsErr) => problem "{name} spawn") (fun (_ _ : Bytes) => problem "{name} timeout") (problem "{name} output cap") r)) (cmdSpec args (durationOf 15000000000) cap 1024)
+
+def readCase : Text -> Nat -> (Bytes -> Script Text) -> Script Text := fun (name : Text) (cap : Nat) (use : Bytes -> Script Text) => option (problem "path {name}") (fun (p : FsPath) => scriptBind (Capped FsErr Bytes) Text (fsRead p cap) (fun (r : Capped FsErr Bytes) => fold use (problem "size {name}") (fun (_ : FsErr) => problem "read {name}") r)) (fsPath (textToBytes name))
+
+def tool : Text -> Text -> List Bytes -> List Bytes := fun (path flag : Text) (args : List Bytes) => cons b"build/rvtool" (cons (textToBytes "{path}.elf") (cons (textToBytes flag) args))
+
+def execute : Text -> Text -> Text -> Prod Bytes (List Bytes) -> Script Text := fun (path row expected : Text) (req : Prod Bytes (List Bytes)) => invoke row (tool path (mode row) (second req)) (first req) 1024 (fun (n : Int) (out err : Text) => scriptPure Text (boolIf (runMatches (diagnostic row) expected n out err) "" (failure row n out err)))
+
+def runRow : Text -> Text -> Script Text := fun (path row : Text) => readCase "{path}.in" 8194 (fun (input : Bytes) => readCase "{path}.out" 1024 (fun (answer : Bytes) => option (problem "{row} answer encoding") (fun (expected : Text) => execute path row expected (request (mode row) input)) (bytesToText answer)))
+
+-- Prove that a runtime fault has a valid image before testing its behavior.
+def checkImage : Text -> Text -> Text -> Script Text := fun (path row code : Text) => invoke row (tool path "--check" nil) b"" 1024 (fun (n : Int) (out err : Text) => boolIf (matches code n out err) (boolIf (staticRow row) (scriptPure Text "") (runRow path row)) (scriptPure Text (failure (boolIf (staticRow row) row "preflight {row}") n out err)))
+
+def checkRow : Text -> Text -> Script Text := fun (dir row : Text) => checkImage "{dir}/{label row}" row (boolIf (staticRow row) (diagnostic row) (preflight (diagnostic row)))
+
+def checkRows : Text -> List Text -> Script Text := fun (dir : Text) (rows : List Text) => fold (fun (row : Text) (tail : Script Text) => scriptBind Text Text (checkRow dir row) (fun (msg : Text) => scriptBind Text Text tail (fun (rest : Text) => scriptPure Text "{msg}{rest}"))) (scriptPure Text "") rows
+
+def buildCases : Text -> Text -> Script Text := fun (dir expected : Text) => invoke "fixtures" (cons b"build/rvchecktool" (cons b"--fixtures" (cons (textToBytes dir) nil))) b"" 16384 (fun (n : Int) (out err : Text) => boolIf (boolAnd (intEq n 0) (textEq err "")) (boolIf (combined 148 113 expected out) (checkRows dir (records expected)) (problem "case inventory")) (problem "fixtures exit {intToText n} stderr=[{err}]"))
+
+def suite : Text -> Script Text := fun (dir : Text) => readCase "test/rvcheck/expect.txt" 16384 (fun (b : Bytes) => option (problem "inventory encoding") (buildCases dir) (bytesToText b))
+
+-- Run all rows, even after a failure. Each group has distinct labels.
+def both : Script Text -> Script Text -> Script Text := fun (a b : Script Text) => scriptBind Text Text a (fun (x : Text) => scriptBind Text Text b (fun (y : Text) => scriptPure Text "{x}{y}"))
+
+def group : Text -> Int -> List Text -> (Text -> Script Text) -> Script Text := fun (name : Text) (n : Int) (names : List Text) (check : Text -> Script Text) => boolIf (rightCount n names) (fold (fun (s : Text) (rest : Script Text) => both (check s) rest) (scriptPure Text "") names) (problem "{name} inventory")
+
+def withPath : Text -> (FsPath -> Script Text) -> Script Text := fun (path : Text) (use : FsPath -> Script Text) => option (problem "path {path}") use (fsPath (textToBytes path))
+
+def put : Text -> Bytes -> Script Text -> Script Text := fun (path : Text) (b : Bytes) (next : Script Text) => withPath path (fun (p : FsPath) => scriptBind (Result FsErr Unit) Text (fsWrite p b) (fun (r : Result FsErr Unit) => resultCase FsErr Unit (Script Text) (fun (_ : FsErr) => problem "write {path}") (fun (_ : Unit) => next) r))
+
+def missingFile : FsErr -> Bool := fun (e : FsErr) => fold true false false false false false false false false false false (fun (_ : Nat) => false) e
+
+def expectFile : Text -> Bool -> Bytes -> Option Bytes -> Script Text := fun (name : Text) (exists : Bool) (expected : Bytes) (actual : Option Bytes) => boolIf (kept exists expected actual) (scriptPure Text "") (problem "{name} {boolIf exists "sentinel changed" "created output"}")
+
+-- Only a missing file counts as absent. Do not follow a replacement link.
+def unchanged : Text -> Text -> Bool -> Bytes -> Script Text := fun (name path : Text) (exists : Bool) (expected : Bytes) => withPath path (fun (p : FsPath) => scriptBind (Result FsErr FsStat) Text (fsStat p false) (fun (r : Result FsErr FsStat) => resultCase FsErr FsStat (Script Text) (fun (e : FsErr) => boolIf (missingFile e) (expectFile name exists expected none) (problem "{name} stat failed")) (fun (s : FsStat) => boolIf (fold true false false false (fsStatKind s)) (scriptBind (Capped FsErr Bytes) Text (fsRead p 7) (fun (v : Capped FsErr Bytes) => fold (fun (b : Bytes) => expectFile name exists expected (some b)) (problem "{name} output too long") (fun (_ : FsErr) => problem "{name} read failed") v)) (problem "{name} non-file")) r))
+
+def exactCall : Text -> List Bytes -> Int -> Text -> Script Text := fun (name : Text) (args : List Bytes) (code : Int) (expected : Text) => invoke name args b"" 2048 (fun (n : Int) (out err : Text) => scriptPure Text (boolIf (cliExact code expected n out err) "" (failure name n out err)))
+
+def protectedCall : Bool -> Text -> Text -> Text -> List Bytes -> Int -> Text -> Script Text := fun (exists : Bool) (name a b : Text) (args : List Bytes) (code : Int) (expected : Text) => both (exactCall name args code expected) (both (unchanged "{name} A" a exists sentinelA) (unchanged "{name} B" b exists sentinelB))
+
+def refusalPair : Text -> Text -> Text -> List Bytes -> Int -> Text -> Script Text := fun (name a b : Text) (args : List Bytes) (code : Int) (expected : Text) => both (protectedCall false "{name} absent" a b args code expected) (put a sentinelA (put b sentinelB (protectedCall true "{name} present" a b args code expected)))
+
+def mixed : Text := "test/rvgrid/scalar.lang"
+
+def badFlags : Text -> Text -> Text -> Text -> Text -> Script Text := fun (dir help name flags reason : Text) => refusalPair name "{dir}/{name}.a" "{dir}/{name}.b" (cliBuild false mixed (cliArgs "{dir}/{name}.a" "{dir}/{name}.b" flags)) 2 (cliUsage help reason)
+
+def conflict : Text -> Text -> Text -> Script Text := fun (dir help target : Text) => both (badFlags dir help "riscv-first{target}" "--riscv A {target} B" (secondTarget target)) (badFlags dir help "riscv-last{target}" "{target} B --riscv A" (secondTarget "--riscv"))
+
+def runtimeReason : Text := "--runtime is only for EVM code (--evm, -o, or no target flag)"
+
+def needPath : Text := "--riscv needs an output path"
+
+-- The fixture changes directory so that a mistaken open of the flag is safe.
+def flagPath : Text -> Text -> Text -> Script Text := fun (dir help flag : Text) => refusalPair "path{flag}" "{dir}/{flag}" "{dir}/{flag}.b" (cons b"build/rvchecktool" (cons b"--flag-path" (cons (textToBytes dir) (cons (textToBytes flag) nil)))) 2 (cliUsage help needPath)
+
+def syntaxCases : Text -> Text -> Script Text := fun (dir help : Text) => both (group "targets" 6 cliTargets (conflict dir help)) (both (badFlags dir help "repeat" "--riscv A --riscv B" (secondTarget "--riscv")) (both (badFlags dir help "missing" "--riscv" needPath) (both (flagPath dir help "--runtime") (both (flagPath dir help "-file") (both (badFlags dir help "extra-first" "stray --riscv A" "unknown build argument 'stray'") (both (badFlags dir help "extra-last" "--riscv A stray" "unknown build argument 'stray'") (both (badFlags dir help "runtime-first" "--runtime --riscv A" runtimeReason) (badFlags dir help "runtime-last" "--riscv A --runtime" runtimeReason))))))))
+
+def badInput : Text -> Text -> Text -> Text -> Script Text := fun (dir name prog reason : Text) => refusalPair name "{dir}/{name}.a" "{dir}/{name}.b" (cliBuild false prog (cliArgs "{dir}/{name}.a" "" "--riscv A")) 1 "langc: {reason}\n"
+
+def badSource : Text -> Text -> Text -> Text -> Script Text := fun (dir name source reason : Text) => put "{dir}/{name}.lang" (textToBytes source) (badInput dir name "{dir}/{name}.lang" reason)
+
+def noEntry : Text := "REFUSE_LOWER: -: no scalar entry"
+
+def frontCases : Text -> Script Text := fun (dir : Text) => both (badInput dir "parse" "test/parse/unclosed.lang" "PARSE_EXPECT: x: test/parse/unclosed.lang:2:1: expected ')', found end of input") (both (badInput dir "type" "test/check/mismatch.lang" "TYPE_MISMATCH: wrong: expected a term of type Flag, found a term of type Nat") (badInput dir "mode" "examples/fits.lang" "REFUSE_KIT: inAdd: Fin is a kit item outside the base span (PLAN section 4); only the kit mode langc --kit admits it"))
+
+def selectionCases : Text -> Script Text := fun (dir : Text) => both (badSource dir "empty" "" noEntry) (both (badInput dir "proof" "examples/circuit-bn254.lang" noEntry) (both (badInput dir "no-entry" "test/circuit-coexist.lang" noEntry) (badSource dir "unsupported" "def beforeWide : Nat := 9\ndef wideFlag : Nat -> Flag := fun (n : Nat) => u256Eq (toU256 n) 0x10000000000000000u\n" "REFUSE_LOWER: wideFlag: unsupported scalar expression")))
+
+def limitCases : Text -> Script Text := fun (dir : Text) => both (badSource dir "depth" "def deeper : Nat -> Nat := fun (n : Nat) => fold (fun (r : Nat) => natSub r 1) n 200\n" "RISCV_DEPTH: deeper: more than 200 active scalar nodes") (both (badSource dir "locals" "def many : Flag -> Nat := fun (f : Flag) => fold (fun (r : Nat) => flagIf f r r) 0 8\n" "RISCV_LIMIT: many: too many scalar locals") (badSource dir "writer" "def huge : Nat -> Nat := fun (n : Nat) => fold (fun (r : Nat) => natSub r r) n 16\n" "RISCV_LIMIT: huge: more than 262144 instructions"))
+
+def directoryIntact : Text -> Script Text := fun (dir : Text) => withPath dir (fun (p : FsPath) => scriptBind (Result FsErr FsStat) Text (fsStat p false) (fun (r : Result FsErr FsStat) => boolIf (resultCase FsErr FsStat Bool (fun (_ : FsErr) => false) (fun (s : FsStat) => fold false true false false (fsStatKind s)) r) (scriptPure Text "") (problem "directory removed")))
+
+def ioCases : Text -> Script Text := fun (dir : Text) => both (refusalPair "buffer" "{dir}/buffer.a" "{dir}/buffer.b" (cons b"build/rvchecktool" (cons b"--limit-write" (cons (textToBytes "{dir}/buffer.a") nil))) 2 "langc: IO_WRITE: -: cannot write guest image\n") (both (exactCall "directory" (cliBuild false mixed (cliArgs dir "" "--riscv A")) 2 "langc: IO_WRITE: -: {dir}: Is a directory\n") (directoryIntact dir))
+
+def creationPin : Text := "a80edad1bb49cc3c52a451988406fd31165ade830aab585982e396a2406ed926"
+
+def runtimePin : Text := "a7b5a58c38cc2da9b16db3dcfb7d2fb743dc51e1f7d1f7c095dd29de34232cf5"
+
+def pinResult : Text -> Text -> Bytes -> Script Text := fun (name pin : Text) (b : Bytes) => boolIf (hasPin b pin) (scriptPure Text "") (problem "{name} SHA-256")
+
+def stdoutPin : Text -> Text -> Script Text := fun (flags pin : Text) => invoke "EVM stdout {flags}" (cliBuild false mixed (cliArgs "" "" flags)) b"" 131072 (fun (n : Int) (out err : Text) => boolIf (boolAnd (intEq n 0) (textEq err "")) (pinResult "EVM stdout {flags}" pin (textToBytes out)) (problem "EVM stdout {flags} exit {intToText n} stderr=[{err}]"))
+
+def filePin : Text -> Text -> Text -> Text -> Script Text := fun (path prog flags pin : Text) => both (exactCall flags (cliBuild false prog (cliArgs path "" flags)) 0 "") (readCase path 524288 (pinResult flags pin))
+
+def evmAlias : Text -> Text -> Script Text := fun (dir flag : Text) => both (filePin "{dir}/{flag}.hex" mixed "{flag} A" creationPin) (both (filePin "{dir}/{flag}.first" mixed "--runtime {flag} A" runtimePin) (filePin "{dir}/{flag}.last" mixed "{flag} A --runtime" runtimePin))
+
+def oldTargets : Text -> Script Text := fun (dir : Text) => both (stdoutPin "" creationPin) (both (stdoutPin "--runtime" runtimePin) (both (evmAlias dir "-o") (both (evmAlias dir "--evm") (both (filePin "{dir}/mixed.wasm" mixed "--wasm A" "a7adb0e559363f5971b4204b54a9ad4ddf6f29b2ea475c67d9c6fe5d797b5097") (both (filePin "{dir}/mixed.mjs" mixed "--esm A" "955bdc2abf5a22b1884dbefb6fda88bcc059db5d1f8de905d9828fc6f0a6e042") (both (filePin "{dir}/mixed.json" mixed "--plonkish A" "b53d91bb9edefaf5421073a9189ae574e3d8ecfa9e4db8e98c39fea1d6e257fa") (filePin "{dir}/air.json" "examples/circuit-goldilocks.lang" "--air A" "6240830bca4cb129593426ce8986ef8b64ac14331de46483c97b0a2d1470da09")))))))
+
+-- The independent host validates the ordinal, status, payload and commits.
+def vectors : Text -> Script Text := fun (path : Text) => both (execute path "A --run 0 OK" "0\n" (request "--run" b"discount 3 5\n")) (both (execute path "B --run 0 OK" "0\n" (request "--run" b"cheap 101\n")) (both (execute path "C --run 0 OK" "Refused\n" (request "--run" b"pick 2 4 9\n")) (both (execute path "D --no-hint 0 OK" "status 2\n" (request "--no-hint" b"")) (execute path "E --run 0 OK" "72623859790382856\n" (request "--run" b"pick 1 72623859790382856 9\n")))))
+
+def goodBuild : Text -> Text -> Bool -> Text -> Script Text := fun (path name : Text) (kit : Bool) (prog : Text) => invoke name (cliBuild kit prog (cliArgs "{path}.elf" "" "--riscv A")) b"" 2048 (fun (n : Int) (out err : Text) => boolIf (cliExact 0 "" n out err) (both (exactCall "{name} check" (tool path "--check" nil) 0 "") (boolIf (textEq name "entries") (vectors path) (scriptPure Text ""))) (scriptPure Text (failure "build {name}" n out err)))
+
+def images : Text -> Script Text := fun (dir : Text) => both (goodBuild "{dir}/cli-entries" "entries" true "examples/entries.lang") (both (goodBuild "{dir}/cli-fits" "fits" true "examples/fits.lang") (goodBuild "{dir}/cli-mixed" "mixed" false mixed))
+
+def cliSuite : Text -> Script Text := fun (dir : Text) => both (images dir) (both (readCase "test/abi.expect" 32768 (fun (b : Bytes) => option (problem "help encoding") (fun (s : Text) => syntaxCases dir (cliHelp s)) (bytesToText b))) (both (frontCases dir) (both (selectionCases dir) (both (limitCases dir) (both (ioCases dir) (oldTargets dir))))))
+
+-- The names also identify the three groups in the evaluator transcript.
+def gridNames : List Text := textLines "entries\nfits\nprobe"
+
+def gridSize : Text -> Int := fun (name : Text) => boolIf (textEq name "entries") 67 (boolIf (textEq name "fits") 159 30)
+
+def gridCalls : Text -> List Text := fun (name : Text) => boolIf (textEq name "entries") entryRows (boolIf (textEq name "fits") fitRows probeRows)
+
+def gridKit : Text -> Bool := fun (name : Text) => boolNot (textEq name "probe")
+
+def gridSource : Text -> Text := fun (name : Text) => boolIf (gridKit name) "examples/{name}.lang" mixed
+
+def gridPath : Text -> Text -> Text := fun (dir name : Text) => "{dir}/cli-{boolIf (gridKit name) name "mixed"}"
+
+def gridArgs : Text -> Text -> List Bytes := fun (name row : Text) => listAppend (boolIf (gridKit name) (cons b"build/langc" (cons b"--kit" nil)) (cons b"build/langc" nil)) (cons b"eval" (cons (textToBytes (gridSource name)) (map (fun (s : Text) => textToBytes s) (textSplit " " row))))
+
+def gridRecords : Text := "A --run 0 OK\nB --run 0 OK\nC --run 0 OK\nD --no-hint 0 OK\nE --run 0 OK\n"
+
+def gridReport : Text := "entries 3\nfits 9\nprobe 4\n{gridRecords}"
+
+def gridMetadata : Int -> Text -> Text -> Bool := fun (n : Int) (out err : Text) => runMatches "OK" gridReport n out err
+
+def resetCalls : Bytes := b"discount 3 5\npick 2 4 9\npick 1 72623859790382856 9\ndiscount 3 5\n"
+
+def resetValues : Text := "0\nRefused\n72623859790382856\n0\n"
+
+def gridDigest : Text -> Text -> Bool := fun (s pin : Text) => hasPin (textToBytes s) pin
+
+def evalPin : Text := "a823ec813a8f638b3de2450c1e59de504c15a959d796e7814f0a12d62b35e240"
+
+def lawGridPlan : Path (Prod Bool (Prod Int (Prod Int Int))) (pair (gridModules gridNames) (pair (gridSize "entries") (pair (gridSize "fits") (gridSize "probe")))) (pair true (pair 67 (pair 159 30))) := refl
+
+def lawGridKit : Path (Prod (List Bytes) (List Bytes)) (pair (gridArgs "entries" "cheap 101") (gridArgs "fits" "mulZero")) (pair (cons b"build/langc" (cons b"--kit" (cons b"eval" (cons b"examples/entries.lang" (cons b"cheap" (cons b"101" nil)))))) (cons b"build/langc" (cons b"--kit" (cons b"eval" (cons b"examples/fits.lang" (cons b"mulZero" nil)))))) := refl
+
+def lawGridGuest : Path (List Bytes) (gridArgs "probe" "sameNine 9") (cons b"build/langc" (cons b"eval" (cons b"test/rvgrid/scalar.lang" (cons b"sameNine" (cons b"9" nil))))) := refl
+
+def lawGridExport : Path (Prod Bool (Prod Bool Bool)) (pair (gridMetadata 0 "entries 3\nfits 9\nprobe 4\nA --run 0 OK\nB --run 0 OK\nC --run 0 OK\nD --no-hint 0 OK\nE --run 0 OK\n" "") (pair (gridMetadata 0 "entries 3\nfits 9\nprobe 4\n" "") (gridMetadata 1 gridReport ""))) (pair true (pair false false)) := refl
+
+def lawGridReset : Path (Prod Bytes Text) (pair resetCalls resetValues) (pair b"discount 3 5\npick 2 4 9\npick 1 72623859790382856 9\ndiscount 3 5\n" "0\nRefused\n72623859790382856\n0\n") := refl
+
+def lawGridDigest : Path (Prod Bool Bool) (pair (gridDigest "abc" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") (gridDigest "abc\n" "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")) (pair true false) := refl
+
+def gridFaults : Text -> Text := fun (s : Text) => textJoin "" (map (fun (row : Text) => "{row}\n") (filter (fun (row : Text) => textStartsWith "FAIL " row) (records s)))
+
+def gridSummary : Text -> Text := fun (s : Text) => boolIf (textEq (gridFaults s) "") (boolIf (gridCounts 238 18 (gridAnswers s)) (boolIf (gridDigest s evalPin) "" "FAIL grid evaluator SHA-256\n") "FAIL grid answer counts\n") (gridFaults s)
+
+def lawGridFailures : Path (Prod Text Text) (pair (gridFaults "entries cheap 101 => 0\nFAIL first\nFAIL second\n") (gridFaults "entries cheap 101 => 0\n")) (pair "FAIL first\nFAIL second\n" "") := refl
+
+def lawGridSummary : Path (Prod Text Text) (pair (gridSummary "FAIL grid fits inputs 158/159\n") (gridSummary "entries cheap 101 => 0\n")) (pair "FAIL grid fits inputs 158/159\n" "FAIL grid answer counts\n") := refl
+
+def lawGridFiles : Path (Prod Text (Prod Text Text)) (pair (gridPath "p" "entries") (pair (gridPath "p" "fits") (gridPath "p" "probe"))) (pair "p/cli-entries" (pair "p/cli-fits" "p/cli-mixed")) := refl
+
+-- Each evaluator call runs in a new process. Keep the whole answer line.
+def gridEvalRow : Text -> Text -> Script Text := fun (name row : Text) => invoke "eval {name} {row}" (gridArgs name row) b"" 256 (fun (n : Int) (out err : Text) => boolIf (gridEval row n out err) (scriptPure Text (gridLine name row out)) (problem "eval {name} {row} exit {intToText n} stdout={hexEncode (textToBytes out)} stderr={hexEncode (textToBytes err)}"))
+
+def gridCompare : Text -> Text -> List Text -> Text -> Script Text := fun (dir name : Text) (calls : List Text) (s : Text) => boolIf (textEq (gridFaults s) "") (invoke "grid {name}" (tool (gridPath dir name) "--run" nil) (textToBytes "{textJoin "\n" calls}\n") 8192 (fun (n : Int) (out err : Text) => boolIf (gridBatch (gridSize name) (gridAnswers s) n out err) (scriptPure Text s) (problem "grid {name} mismatch, exit {intToText n}, {intToText (sizeOfCalls (records out))} rows, stderr={hexEncode (textToBytes err)}"))) (scriptPure Text (gridFaults s))
+
+def gridGroup : Text -> Text -> List Text -> Script Text := fun (dir name : Text) (calls : List Text) => boolIf (gridInputs (gridSize name) calls) (scriptBind Text Text (fold (fun (row : Text) (rest : Script Text) => both (gridEvalRow name row) rest) (scriptPure Text "") calls) (gridCompare dir name calls)) (problem "grid {name} inputs {intToText (sizeOfCalls calls)}/{intToText (gridSize name)}")
+
+def gridRun : Text -> List Text -> Script Text := fun (dir : Text) (names : List Text) => boolIf (gridModules names) (fold (fun (name : Text) (rest : Script Text) => both (gridGroup dir name (gridCalls name)) rest) (scriptPure Text "") names) (problem "grid modules")
+
+-- Test all three words and the digest for each record, even for equal zeros.
+def gridPublic : Text -> Script Text := fun (dir : Text) => invoke "grid exports" (cons b"build/rvchecktool" (cons b"--grid" (cons (textToBytes dir) nil))) b"" 1024 (fun (n : Int) (out err : Text) => boolIf (gridMetadata n out err) (scriptBind Text Text (checkRows dir (records gridRecords)) (fun (msg : Text) => scriptPure Text (boolIf (textEq msg "") "" "FAIL grid public records\n{msg}"))) (scriptPure Text (failure "grid exports" n out err)))
+
+def gridReset : Text -> Script Text := fun (dir : Text) => execute (gridPath dir "entries") "reset --run 0 OK" resetValues (request "--run" resetCalls)
+
+-- Each pin covers the header, all load segments, the gaps and the note.
+def gridPin : Text -> Text := fun (name : Text) => boolIf (textEq name "entries") "ee6bc60b79643fe44795e1ccd00ef8afb119e6399f681012dbc00b80d3df6d97" (boolIf (textEq name "fits") "1632c64990ac321c8454f900e47ff0f75c4bdb0278e96a826f1545b86402bc6f" "1868503f757c624b0e14d4576fc351c882c35ed4fa3744b2122e468749915e79")
+
+def validPin : Text -> Bool := fun (s : Text) => option false (fun (b : Bytes) => intEq (natToInt (bytesLen b)) 32) (hexDecode s)
+
+def lawGridPins : Path (Prod Bool Bool) (pair (rightCount 3 (map gridPin gridNames)) (fold (fun (name : Text) (ok : Bool) => boolAnd (validPin (gridPin name)) ok) true gridNames)) (pair true true) := refl
+
+def lawGridBadPin : Path (Prod Bool Bool) (pair (validPin "bad") (validPin "abcdef")) (pair false false) := refl
+
+def gridPair : Text -> Text -> Text -> Script Text := fun (name a b : Text) => readCase "{a}.elf" 1360188 (fun (left : Bytes) => readCase "{b}.elf" 1360188 (fun (right : Bytes) => scriptPure Text (pinError a b (cons left (cons right nil)) (gridPin name))))
+
+def gridRepeat : Text -> Text -> Text -> Script Text := fun (dir name path : Text) => scriptBind Text Text (goodBuild path "repeat {name}" (gridKit name) (gridSource name)) (fun (errors : Text) => boolIf (textEq errors "") (scriptBind Text Text (gridPair name (gridPath dir name) path) (fun (reason : Text) => boolIf (textEq reason "") (scriptPure Text "") (problem "grid {name} {reason}"))) (scriptPure Text errors))
+
+def gridPins : Text -> Script Text := fun (dir : Text) => group "grid pins" 3 gridNames (fun (name : Text) => gridRepeat dir name "{dir}/second-{name}")
+
+def gridSuite : Text -> Script Text := fun (dir : Text) => both (gridPublic dir) (both (gridReset dir) (both (scriptBind Text Text (gridRun dir gridNames) (fun (s : Text) => scriptPure Text (gridSummary s))) (gridPins dir)))
+
+-- The first three builds and checks belong to the CLI suite.
+def cliAndGrid : Text -> Script Text := fun (dir : Text) => scriptBind Text Text (cliSuite dir) (fun (s : Text) => boolIf (textEq s "") (gridSuite dir) (scriptPure Text s))
+
+def inTemp : (Text -> Script Text) -> Script Text := fun (run : Text -> Script Text) => scriptBind (Result FsErr FsPath) Text fsTempdir (fun (r : Result FsErr FsPath) => resultCase FsErr FsPath (Script Text) (fun (_ : FsErr) => problem "temporary directory") (fun (dir : FsPath) => option (problem "directory encoding") run (bytesToText (fsPathBytes dir))) r)
+
+def allSuites : Script Text := both (inTemp suite) (inTemp cliAndGrid)
+
+def main : Entry := entryOf 16777216 4 (scriptBind Text ExitCode allSuites (fun (errors : Text) => boolIf (textEq errors "") (report (exitCodeOf 0) "rvcheck: 148/148 static checks passed\nrvcheck: 113/113 execution checks passed\nrvcheck: 83/83 CLI checks passed\nrvcheck: 3/3 modules, exports 3/9/4, 5/5 public records and reset passed\nrvcheck: 256/256 rows (67 entries, 159 fits, 30 probe), 238 numbers, 18 Refused, 0 mismatches\nrvcheck: 6/6 ELF builds and checks, 3/3 file pairs and pins passed\n") (report (exitCodeOf 1) errors))) onInt

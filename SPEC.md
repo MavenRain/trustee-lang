@@ -373,23 +373,26 @@ is the reference evaluator for differential checks.
 
 Use this build command.
 
-    langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | -o OUT] [--runtime]
+    langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | --riscv OUT | -o OUT] [--runtime]
 
 From S5 the run target flags are `--evm OUT`, `--wasm OUT` and `--esm OUT`
 (Q-S5-2). The S6b circuit target flags are `--plonkish OUT` and
-`--air OUT` (`src/plonkish.c`, `src/air.c`). `-o OUT` and a bare
+`--air OUT` (`src/plonkish.c`, `src/air.c`). The S7 RISC-V target flag is
+`--riscv OUT` (`src/rv_lower.c`, `src/riscv.c`). `-o OUT` and a bare
 `langc build PROG` stay as EVM aliases. `--runtime` is legal only with the
 EVM target. `langc build` refuses `--native`, `--c99`, two target flags in
-one call, and `--runtime` with `--wasm`, `--esm`, `--plonkish` or `--air`.
-For circuit targets, `circuit_lower_program` in `src/circuit.c` selects
-proof definitions (section 7.2). `langc abi` stays a separate command.
+one call, and `--runtime` with `--wasm`, `--esm`, `--plonkish`, `--air`
+or `--riscv`. For circuit targets, `circuit_lower_program` in
+`src/circuit.c` selects proof definitions; for `--riscv OUT`,
+`rv_lower_program` in `src/rv_lower.c` selects pure scalar definitions
+(section 7.2). `langc abi` stays a separate command.
 A refusal leaves `OUT` absent or unchanged. `src/main.c` writes to a
 temporary file and copies it to `OUT` only on success. If the copy or
 close fails, it removes the partial file. For the run targets,
 `lower_build_target` of `src/lower.c`
 makes one `LowerContract` (the IR program, the initial storage pairs and the
 view flags; `src/lower.h`) and gives it to the writer of the selected run
-target. `src/ir.h` did not change in S5 or S6b.
+target. `src/ir.h` did not change in S5, S6b or S7.
 
 ### 7.1 Run targets (T1)
 
@@ -540,7 +543,7 @@ and ESM scans pass on 15 of 15 programs.
 | Form | CLI flag | Specification |
 |---|---|---|
 | PLONKish, AIR | `--plonkish OUT`, `--air OUT` | One constraint IR and two JSON writers. The compiler checks each witness before it writes JSON. The gate checks the file independently. |
-| RISC-V zkVM ELF | `--riscv OUT` | Static RV64IM ELF64 targeting the SP1 `v6.3.1` ABI with 6 pinned syscalls (S1-10; port upstream S8). Checked by `build/rvtool --check` and `--run`. |
+| RISC-V zkVM ELF | `--riscv OUT` | Static RV64IM ELF64 for the SP1 `v6.3.1` ABI (Q-S1-10). Use `build/rvtool OUT --check` and `build/rvtool OUT --run`. |
 | zkml Circuit IR | `--zkml OUT` | Model forward pass emitted as `zkml-lang` Circuit IR word stream with LLZK/Halo2/Plonky3 printers (S9). Constrains `SCORER` v1 `score` and, under the reading of S1-3 below, `NMOD` v1 `infer`. |
 | EVM verifier bytecode | `--verifier OUT` | On-chain verifier bytecode gating `amend` (S10), using only `KECCAK256`, `MULMOD`, `ADDMOD` (and at most modular exponentiation precompile `0x05`), never BN254 curve or pairing precompiles `0x06`, `0x07`, `0x08` (S1-12). |
 
@@ -595,6 +598,116 @@ match the value in the table.
 | `grid-bn254.json` | `c55fc94e59298a78e983ceb31e672a2059fc34265b87d6f45b31e1dae96ac06b` |
 | `goldilocks.json` | `6240830bca4cb129593426ce8986ef8b64ac14331de46483c97b0a2d1470da09` |
 | `grid-goldilocks.json` | `a44673ec24f21c7b498af4ef397211019f3d7f0ea69193ae4807856f176f299a` |
+
+#### RISC-V scalar guest (S7)
+
+Use `langc [--kit] build PROG --riscv OUT`. The default mode is guest.
+Select the same mode for `langc eval`. The compiler checks the entire
+source. It exports pure program definitions in source order, including
+constants. Each entry has 0 to 32 arguments and one result. Each type
+at this boundary must be `Nat` or `Flag`. State, effects, views, proofs,
+library definitions and other signatures have no entry. A contract,
+a proof and scalar functions can share one file.
+
+The compiler applies each selected definition to neutral arguments.
+It lowers the remaining operations to the common IR. Subtraction stops
+at zero. Comparisons use unsigned words. Addition and multiplication
+require evidence that the result fits. A carry or a nonzero high
+product selects `none`. Division and remainder require a nonzero
+divisor. The compiler keeps each operation on the path with its
+evidence. It can lower `flagIf`, internal `Option` elimination, `map`
+and `bind`. It refuses an unsupported operation in any selected body,
+even a wide comparison with a `Flag` result. It never emits a partial
+entry list. The writer checks the IR again before it emits code.
+
+**Call format.** Use the table in this ELF. Send one private hint of
+little-endian unsigned 64-bit words. The first word is the zero-based
+entry index. The arguments follow in parameter order. A call with no
+arguments still needs the index. The length is `8 * (1 + arity)` bytes.
+The guest checks the length, index and arity before it checks each
+`Flag`. Every 64-bit word is a valid `Nat`.
+
+The guest writes one public record of 24 bytes. Its three words use
+the same byte order. Let M be 18446744073709551615.
+
+| Call | Index | Status | Value | Host output line |
+|---|---|---|---|---|
+| Success | Selected index | 0 | Nat or Flag (0 or 1) | Unsigned decimal value |
+| Correct shape with a Flag above 1 | Selected index | 1 | 0 | `Refused` |
+| Missing hint, bad length, unknown index or wrong arity | M | 2 | 0 | `status 2` |
+
+For `examples/entries.lang`, `discount 3 5` and `cheap 101` both print
+`0`. Their records are `(0,0,0)` and `(1,0,0)`. The call `pick 2 4 9`
+gives `(2,1,0)`. The short call `pick 2 4` gives `(M,2,0)`. Check the
+index and status before use of the value. The record contains no
+separate commitment to the arguments. A source change can move an
+entry. Pin the whole ELF or a trusted name map. The load image alone
+does not bind the names in the note.
+
+**SP1 calls.** Each ECALL follows `addi x5,x0,CODE`. The guest uses
+these six codes in order. The arguments are in a0, a1 and a2.
+
+| Call | Code | Rule |
+|---|---|---|
+| HINT_LEN | `0xf0` | Get the length in x5, or M for no hint. |
+| HINT_READ | `0xf1` | Read once into a fresh page only for a multiple of 8 from 8 to 264 bytes. Supply the exact length. Reserve one extra word. |
+| WRITE | `0x02` | Write 24 bytes from the start of BSS to file descriptor 13. |
+| COMMIT | `0x10` | Hash exactly those bytes with SHA-256. Send indices 0 to 7 and the corresponding little-endian 32-bit digest words with zero extension. |
+| COMMIT_DEFERRED_PROOFS | `0x1a` | Send indices 0 to 7 with value 0. |
+| HALT | `0x00` | Halt with code 0 for all three records. |
+
+**ELF and entry table.** The file is little-endian ELF64, version 1,
+`ET_EXEC`, `EM_RISCV`, flags 0. It has no section table, interpreter
+or timestamp. The 64-byte header precedes four 56-byte program
+headers. The first three are 4096-byte aligned loads. Let P be the
+text size rounded up to a page and X be `0x78001000`. The entry is
+an aligned instruction in text. All gaps contain zeros.
+
+| Header | File offset | Address | Contents |
+|---|---|---|---|
+| RX | 4096 | X | Four-byte instructions |
+| R | 4096 + P | X + P | 288 bytes of SHA-256 constants |
+| RW | 0 | X + P + 4096 | No file bytes. BSS holds the 24-byte record and 256 bytes of scratch space. |
+| R, PT_NOTE | 4096 + P + 288 | 0 | 20 bytes plus the descriptor. The file ends here. |
+
+The hint page follows the BSS page and lies outside all loads. The
+1 MiB stack ends at `0x78000000`. The note has name size 8, descriptor
+size in bytes, type 1 and owner `TRUSTEE` with a final NUL. The
+descriptor starts with version 1 and the entry count. For each entry,
+write the name length, ASCII name without NUL, arity, result tag and
+one tag byte per argument. Use little-endian u32 for all numbers
+except the argument bytes. Tag 0 means Nat and tag 1 means Flag.
+Pad each name and each argument list with zeros to four bytes. Names
+are unique identifiers. The first character is a letter or underscore.
+Later characters can also be digits or apostrophes.
+
+| Limit | Inclusive maximum |
+|---|---|
+| Entries, name bytes, locals per function including parameters | 1024, 255, 255 |
+| Active levels including the root, visits per module traversal | 200, 524288 |
+| Instructions, descriptor bytes, file bytes | 262144, 307208, 1360188 |
+| Host instructions per call, raw hint bytes, text bytes before LF | 20000000, 4096, 1024 |
+
+**Failures.** Use one output flag. A repeated or conflicting flag,
+missing path, stray argument or `--runtime` with `--riscv` gives
+`USAGE` and exit 2. The front end keeps its own diagnostics. An empty
+entry list, unsupported body or invalid IR gives `REFUSE_LOWER`.
+Depth, other limits and allocation failures give `RISCV_DEPTH`,
+`RISCV_LIMIT` and `OOM` respectively. These refusals exit 1 before
+the compiler opens OUT. An absent file stays absent. An existing file
+keeps its bytes. A write failure gives `IO_WRITE` and exit 2. Cleanup
+after an output write failure applies only to a regular file. A
+successful file build writes nothing to stdout.
+
+The independent host checks the entire image before execution. It
+reports `RV_ELF` for layout or table errors, `RV_OPCODE` for invalid
+instructions or transfers, and `RV_ECALL` for invalid call sites or
+protocol. `RV_MEM` and `RV_FUEL` cover memory and execution limits.
+`RV_COMMIT` and `RV_EXIT` cover publication, digest, result and halt
+errors. Each gives exit 1. Bad host input gives `USAGE` and exit 2.
+Each verified record gives one line. A batch of valid records exits
+0, including refusals and malformed binary calls. This local test
+does not prove execution on SP1 or authorize an amendment.
 
 #### Governance proof path (S1-2, S1-3, S1-4, S1-12)
 
@@ -672,9 +785,10 @@ match the value in the table.
   (`build/esmtool`), `test/esm.sh` and `test/grid4.sh`. S6b adds the
   errand-lang circuit gate `test/errand/circuit.lang` (`Q-S6-12`). It runs
   `build/cirtool` and `build/sattool` and checks both targets (section 7.2).
-  Later slices add
-  `rvtool`, `govtool`, zkml validation, and native + on-chain STARK
-  verification.
+  S7 adds `build/rvchecktool` and the errand-lang RISC-V gate
+  `test/errand/riscv.lang`, which invokes `build/rvchecktool` and
+  `build/rvtool` to check `--riscv OUT` (section 7.2). Later slices add
+  `govtool`, zkml validation, and native + on-chain STARK verification.
 
 ## 9. Open items
 
@@ -806,7 +920,18 @@ match the value in the table.
     errand-lang program `test/errand/circuit.lang`, run from `make check`
     through the `Makefile` variable `ERRAND_LANGC`.
 
-### Work still open after S6b
+### S7 decisions (2026-12-11)
+
+| Ruling | Decision |
+|---|---|
+| Q-S7-1 | Export pure evaluator functions. Keep contract state and effects on the run targets. |
+| Q-S7-2 | Use Nat and Flag at the boundary. Allow internal Option elimination. Refuse an unsupported selected body. |
+| Q-S7-3 | Refuse a file with no eligible function. Preserve the output even for an empty or proof-only program. |
+| Q-S7-4 | Publish the index, status and value in that order. |
+| Q-S7-5 | Use one private hint with a little-endian u64 index and arguments. Resolve indices with the TRUSTEE v1 note. |
+| Q-S7-6 | Use (UINT64_MAX,2,0) for a malformed call. Keep status 1 for a bad Flag in a complete call. |
+
+### Work still open after S7
 
 The numbers below are the project issue numbers. O19 above describes
 the size limit for item 14.
@@ -817,7 +942,7 @@ the size limit for item 14.
 | 3 | Every caller sets `QueryEnv.out_limit` to 0. The gate does not test truncation in `query_rows`. |
 | 10 | If two names share a hash, `store_finals` uses only the first outside name to find a member of R. |
 | 13 | The gate does not test the `recheck == NULL` refusal for a repoint with dependents. |
-| 14 | Add sharing or common subexpression elimination before the retainer EVM rows. Keep the 3-way Wasm and ESM row (`Q-S5-6`). |
+| 14 | Each of `settle`, `arbitrate` and `close` exceeds 24576 bytes alone on EVM (`Q-S4-U12-3`, O19). Keep the three-way run, Wasm and ESM row (`Q-S5-6`) until sharing or common subexpression elimination reduces the size. |
 
 ## 10. Milestones
 
@@ -922,4 +1047,14 @@ constraint IR. Section 7.2 specifies the two formats and the checks.
 | Circuit builds | 16 refusals, 1 smoke test, 2 lowerings. Each target produced 6 example circuits with 6 valid witnesses. |
 | Circuit grid | 16 witnesses and 2 public-input witnesses per writer. 4 coexistence targets. 4 file hashes, 0 mismatches. 0 failures. |
 
-Next: S7 (RISC-V zkVM ELF).
+S7 adds the RISC-V target in section 7.2. The gate kept the S6b
+counts above and passed all 24 strict Clang checks.
+
+| S7 gate | Result |
+|---|---|
+| Compiler | 49 scalar, 30 instruction and 21 image checks passed. |
+| Host and CLI | 148 static, 113 execution and 83 CLI checks passed. |
+| Execution | All 256 calls matched the evaluator. There were 238 numbers, 18 refusals and 0 mismatches. |
+| Public data and files | 5 records and the reset sequence passed. Six checked ELF builds gave three equal pairs with the expected hashes. |
+
+S8 covers the governor, genetic algorithm and `GovProof`.

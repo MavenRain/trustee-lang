@@ -18,6 +18,8 @@
 #include "front/front.h"
 #include "lower.h"
 #include "plonkish.h"
+#include "riscv.h"
+#include "rv_lower.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -74,7 +76,7 @@ static int usage(FILE *err) {
         "       langc [--kit] run PROG SCRIPT\n"
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG [--text]\n"
-        "       langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | -o OUT] [--runtime]\n"
+        "       langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | --riscv OUT | -o OUT] [--runtime]\n"
         "       langc [--kit] [--db PATH] add PROG\n"
         "       langc [--kit] [--db PATH] export DIR\n"
         "       langc [--kit] [--db PATH] rename OLD NEW\n"
@@ -96,7 +98,7 @@ static int find_command(const char *word, Command *out) {
 
 /* The target flags of `langc build` (Q-S5-2). -o is the EVM alias of the S4
    CLI. --native and --c99 are not S5 targets, so they are USAGE. --plonkish
-   and --air are the circuit targets (Q-S6-5, S6b U6). */
+   and --air select circuits. --riscv selects pure scalar functions. */
 static const struct {
   const char *flag;
   BuildTarget target;
@@ -106,6 +108,7 @@ static const struct {
   {"--esm", BUILD_ESM},
   {"--plonkish", BUILD_PLONKISH},
   {"--air", BUILD_AIR},
+  {"--riscv", BUILD_RISCV},
   {"-o", BUILD_EVM},
 };
 
@@ -345,11 +348,16 @@ static int query_command(const Options *opt, Arena *arena, Diag *diag) {
   return rc;
 }
 
-/* The circuit targets lower each Proof definition and print the JSON of
-   the target (S6b U6). The other targets lower the contract. Returns 0, 1
-   after a refusal, or 2 after a write failure. */
+/* The proof targets select circuits or pure scalar functions. The run
+   targets lower the contract. Return 0 on success, 1 on refusal or 2
+   on a write failure. */
 static int build_command(Machine *m, const Options *opt, FILE *code) {
   switch (opt->target) {
+    case BUILD_RISCV: {
+      IrProgram prog;
+      if (rv_lower_program(m, &prog) != 0) return 1;
+      return rv_write_elf(&prog, code, m->diag);
+    }
     case BUILD_PLONKISH:
     case BUILD_AIR: {
       int plonkish = opt->target == BUILD_PLONKISH;

@@ -1399,7 +1399,8 @@ int lower_build_target(Machine *m, BuildTarget target, TargetPart part, FILE *ou
       return esm_build(&c, out, m->diag);
     case BUILD_PLONKISH:
     case BUILD_AIR:
-      /* The CLI sends the circuit targets to circuit_lower_program (S6b U6). */
+    case BUILD_RISCV:
+      /* The CLI lowers the proof targets before it reaches this function. */
       break;
   }
   return diag_fail(m->diag, "USAGE", NULL, "unknown build target") + 2;

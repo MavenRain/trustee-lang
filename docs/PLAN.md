@@ -237,7 +237,7 @@ R1 also applies to each target and each base type (reading):
 | E-3 | Thrown exception in the JS ES module | `BigInt` words, no `throw`, total decode; static scan for `throw` and unguarded `JSON.parse` (`build/esmtool`, port upstream S5). |
 | E-4 | Database I/O failure (disk full, busy lock, corrupt file) | Each database call returns a `Sum` (`Ok`, `Busy`, `Full`, `Corrupt`). Exhaustive match required (upstream S3). |
 | E-5 | Unsatisfiable circuit for a well-typed input (PLONKish/AIR or zkml Circuit IR) | Witness generation is total. For S6b, `cir_check` checks the witness before output. The gate runs `build/sattool` on the JSON. |
-| E-6 | Trap in the RISC-V zkVM guest | Lowered from the same no-trap IR. `build/rvtool` checks the instruction allowlist and pinned `ecall` codes (port upstream S8). |
+| E-6 | Trap in the RISC-V zkVM guest | Lower checked scalars to the common IR. Keep arithmetic evidence on its branch. Check each instruction, transfer and ECALL site. The independent host checks memory, fuel, calls, public data and halt during execution. |
 | E-7 | Out of memory in the LLM governor or genetic algorithm | Static model size (`<= 3,000,000,000` B), `max_tok`, `pop` and `gens` bounds; closed-form peak memory check (`<= 4,000,000,000` B, `GOV_MODEL_SIZE`, `GOV_MEM`, `GOV_LIMIT`, port upstream S9). |
 | E-8 | Divergence (non-terminating loop or recursion) | Structural recursion only, bounded stored-list folds and fixed static generation count (`gens <= 64`). |
 
@@ -403,7 +403,7 @@ and `docs/STATUS.md`, `Q-S9-1` to `Q-S9-4`):
 
 Use one target flag per build.
 
-    langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | -o OUT] [--runtime]
+    langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | --riscv OUT | -o OUT] [--runtime]
 
 No `--native` and no `--c99` (not picked in `DESIGN.md` section 5, Q1);
 `langc eval` is the reference evaluator of the differential gate.
@@ -412,6 +412,31 @@ The run targets can use the contract in the same file. See `SPEC.md`
 section 7.2 for the circuit formats, refusal codes and byte checks.
 After `grid4`, `make check` uses `ERRAND_LANGC` to run the separate
 `test/errand/circuit.lang` gate (`Q-S6-7`, `Q-S6-12`).
+It then runs `test/errand/riscv.lang` with the same compiler.
+Use `--runtime` only with EVM.
+
+For S7, `src/rv_lower.c` selects pure Nat and Flag functions in
+source order. It can eliminate an internal Option. If no entry
+qualifies or one selected body fails, the compiler preserves OUT.
+`src/riscv.c` checks the scalar IR and writes the code, constants,
+BSS layout and TRUSTEE v1 note. The note maps names to indices.
+One private hint supplies the index and arguments as little-endian
+u64 words. The guest publishes the index, status and value. It uses
+status 1 for an invalid Flag and status 2 for a malformed call.
+See `SPEC.md` sections 7.2 and 9 for the bounds, diagnostics and
+decisions Q-S7-1 through Q-S7-6.
+
+`build/rvchecktool` tests checked programs and synthetic IR. It
+includes the writer to inspect individual instructions.
+`build/rvtool` links only the host reader and SHA-256 code. It checks
+all text, even unreachable words, against 30 instruction forms.
+It checks aligned control transfers and the load of the call code
+immediately before each ECALL. It rejects a transfer onto an ECALL.
+Each execution starts with fresh memory and registers. The host
+checks the six call codes, the 24 public bytes, both sets of eight
+commit words and the zero halt code. The local checks do not prove
+that arbitrary images terminate or that an SP1 proof is valid.
+
 Governance commands follow S9: `langc --model
 PATH --scorer PATH build PROG --gov OUT` and `langc [--db PATH] --model PATH
 --scorer PATH amend PROG`.
@@ -422,7 +447,7 @@ PATH --scorer PATH build PROG --gov OUT` and `langc [--db PATH] --model PATH
 | Wasm module | Run (T1) | `--wasm OUT` | No-trap Wasm writer (port upstream S2/S5) | `build/notraptool` opcode scan; differential grid vs `langc eval`, 0 mismatches |
 | JS ES module | Run (T1) | `--esm OUT` | `BigInt` words, no `throw` (port upstream S5) | `build/esmtool` scan; Node agrees with `langc eval`, 0 mismatches |
 | PLONKish, AIR | Proof (T2) | `--plonkish OUT`, `--air OUT` | `trustee-plonkish` on BN254 Fr and `trustee-air` on Goldilocks, both JSON version 1 | `cir_check` and `build/sattool` verify every grid witness |
-| RISC-V zkVM ELF | Proof (T2) | `--riscv OUT` | Static RV64IM ELF64 for SP1 ABI (`Q-S1-10`; port upstream S8) | `build/rvtool --check` and `--run` agree with `langc eval`, 0 mismatches |
+| RISC-V zkVM ELF | Proof (T2) | `--riscv OUT` | Static RV64IM ELF64 for the SP1 v6.3.1 ABI (`Q-S1-10`) | `build/rvtool OUT --check` accepts each file. `build/rvtool OUT --run` matches `langc eval` on all 256 calls. |
 | zkml Circuit IR | Proof (T2) | `--zkml OUT` | Model forward pass (`SCORER` v1 `score` and, by the reading of S1-3, `NMOD` v1 `infer`) in `zkml-lang` Circuit IR word stream (LLZK/Halo2/Plonky3 printers; port `zkml-lang`) | Emitted IR for the small fixture model validates and matches the integer `SCORER` v1 and `NMOD` v1 eval |
 | EVM verifier bytecode | Proof (T2) | `--verifier OUT` | On-chain verifier of the in-repo STARK (FRI over BN254 Fr, Keccak-256 Merkle; `KECCAK256`, `MULMOD`, `ADDMOD`; no pairing precompile), gating `amend` (S1-3, S1-4, S1-12) | Valid full inference proof accepts `amend`; mutated proof or input, or a proof without the inference part, refuses with policy unchanged |
 
@@ -464,7 +489,7 @@ go-ahead (`Q-S1-6`).
 | S5 | Run targets (T1): EVM bytecode (`--evm`), Wasm module (`--wasm`, port upstream S2/S5 + `build/notraptool`), JS ES module (`--esm`, port upstream S5 + `build/esmtool`) + differential gate | Opcode and no-`throw` scans pass; 4-way grid (`eval`, EVM, Wasm, ESM) has 0 mismatches |
 | S6a | ZK guest surface and field module (`Q-S6-1`, `Q-S6-10`; port the upstream `85f7d1c` front end): `src/base/field.c` (BN254 Fr, Goldilocks, `build/fieldtool`), `0x` hex literals, `Bool`, `U32`, `U64`, `FieldId`, `F`, `NonZero`, the field operations, `Stmt`, `Witness`, `Proof`, `zkProve`. Done 2026-12-11 | `make check` exit 0 with 48 examples, 20 parse refusals, 250 check refusals, 296 evals, `fieldtool: 55 checked` and `grid4: 56 checked`; 6 of 6 mutants killed; the `--evm`, `--wasm` and `--esm` outputs of the 47 S5 examples do not change |
 | S6b | Done. PLONKish and AIR circuits (`--plonkish`, `--air`) | 16 grid cases and 2 public-input cases per writer, 4 coexistence targets, 4 file hashes, 0 failures. Full counts below. |
-| S7 | RISC-V zkVM ELF (`--riscv`, port upstream S8 RV64IM ELF64 + `build/rvtool` + `build/rvchecktool`) | `build/rvtool --check` and `--run` agree with `langc eval`, 0 mismatches |
+| S7 | Done. RISC-V zkVM ELF (`--riscv`), fixture tool and independent host | 3 modules, 256 calls, 0 mismatches. Five public records, reset and three whole-file hashes passed. |
 | S8 | Autonomous governor, GA and `GovProof` (port upstream S9: `NMOD` v1, `SCORER` v1, SHA-256 DRBG, 7 `GOV_*` codes, `build/govtool`, `build/govchecktool`) | Seeded GA repeats bit for bit; bad amendment refuses; `GovProof` passes `sattool` and `govtool` |
 | S9 | zkml Circuit IR target (`--zkml`, port `zkml-lang` Circuit IR word stream and printers) for the model forward pass (`SCORER` v1 `score` and `NMOD` v1 `infer`, S1-3) | Small fixture model Circuit IR validates and matches integer `SCORER` v1 and `NMOD` v1 eval |
 | S10 | In-repo STARK prover in C built by TinyCC (S1-4, S1-12: FRI over BN254 Fr, Keccak-256 Merkle, no setup), EVM verifier bytecode (`--verifier`) and the `amend` contract entry, closed without a full inference proof (S1-3). S10 can split into S10a (prover and native verifier) and S10b (verifier bytecode and `amend`) | Full inference proof of the fixture model run verifies natively and on chain and updates policy history; invalid proof or input, or a proof without the inference part, refuses with policy unchanged; prover peak RSS below 4 GB; proof size and verifier gas recorded |
@@ -543,7 +568,16 @@ checker hash and the S5 run target bytes did not change.
 | Circuit builds | 16 refusals, 1 smoke test, 2 lowerings. Each target produced 6 example circuits with 6 valid witnesses. |
 | Circuit grid | 16 witnesses and 2 public-input witnesses per writer. 4 coexistence targets. 4 file hashes, 0 mismatches. 0 failures. |
 
-Next: S7 (RISC-V zkVM ELF).
+S7 (2026-12-12) kept all S6b counts and the checker hash. All 24
+strict Clang commands passed. The compiler passed 49 scalar, 30
+instruction and 21 image checks. The gate passed 148 static checks,
+113 execution checks and 83 CLI checks. The evaluator and host
+agreed on 238 numbers and 18 refusals. Each of three ELF files
+matched its hash at two paths. See `docs/host/CAPABILITY.md` for
+the commands, modules and hashes.
+
+Keep open items 2, 3, 10, 13 and 14 in `SPEC.md` section 9. S8
+covers the governor, genetic algorithm and `GovProof`.
 
 ## 10. Open questions for S1
 

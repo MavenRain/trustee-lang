@@ -15,7 +15,8 @@ typedef enum {
   BUILD_WASM, /* --wasm OUT: a Wasm 1.0 module (S5 U4) */
   BUILD_ESM,  /* --esm OUT: an ECMAScript module (S5 U6) */
   BUILD_PLONKISH, /* --plonkish OUT: PLONKish JSON, BN254 Fr (S6b U6) */
-  BUILD_AIR       /* --air OUT: AIR JSON, Goldilocks (S6b U6) */
+  BUILD_AIR,      /* --air OUT: AIR JSON, Goldilocks (S6b U6) */
+  BUILD_RISCV     /* --riscv OUT: a scalar RV64IM guest in ELF64 */
 } BuildTarget;
 
 /* One (slot, value) word pair of the start state, big-endian words. */

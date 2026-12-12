@@ -109,6 +109,62 @@ The S6b host gate passed with 0 failures.
 | Circuit builds | 16 refusals, 1 smoke test, 2 lowerings. Each target produced 6 example circuits with 6 valid witnesses. |
 | Circuit grid | 16 witnesses and 2 public-input witnesses per writer. 4 coexistence targets. 4 file hashes, 0 mismatches. 0 failures. |
 
+## S7 RISC-V guest (2026-12-12)
+
+TinyCC builds the compiler and two C tools. The gate uses
+`ERRAND_LANGC` for both the circuit and RISC-V tests. Its default is
+`../errand-lang/build/langc`. Keep `errgrep` on PATH. The guest needs
+no external assembler or linker. The host checks conformance to the
+SP1 v6.3.1 ABI locally. No SP1 executor or prover ran. A successful
+check does not establish proof validity.
+
+Run these commands from the repository root. Use a fresh output path.
+
+    build/langc --kit build examples/entries.lang --riscv build/entries.elf
+    build/rvtool build/entries.elf --check
+    build/rvtool build/entries.elf --run
+
+The check is silent on success. For `--run`, supply one name and its
+unsigned decimal arguments per input line. Use a single space between
+fields. End the batch with EOF. For example, these input lines give
+`0`, `Refused` and `72623859790382856` on separate output lines.
+
+    discount 3 5
+    pick 2 4 9
+    pick 1 72623859790382856 9
+
+The host accepts up to 1024 ASCII bytes per line and 33 arguments
+so it can test one excess argument. An unknown name, bad decimal or
+empty batch gives `USAGE` and exit 2. Use `--raw-hint HEX` for up to
+4096 bytes or `--no-hint` for no vector. A malformed binary call
+prints `status 2` and exits 0. Host checks stop at 20000000 instructions
+per call. See `SPEC.md` section 7.2 for the call format and errors.
+
+| Source and mode | Exports in index order | Calls | ELF bytes |
+|---|---|---|---|
+| `examples/entries.lang`, kit | discount, cheap, pick | 67 | 8576 |
+| `examples/fits.lang`, kit | addEdge, mulEdge, mulZero, addOr, mulOr, addSeen, mulSeen, addBind, mulBind | 159 | 8712 |
+| `test/rvgrid/scalar.lang`, guest | divOr, remOr, sameNine, pick32 | 30 | 8632 |
+
+The gate compared each ordered host batch with fresh evaluator calls,
+including each final LF. All 256 rows matched, with 238 numbers and
+18 refusals. The five public record tests and the reset sequence
+A, C, E, A ran separately. The two zero answers in A and B have
+different entry indices. The host checked the record and digest in
+each case. Each pair of builds passed `--check` and matched byte for
+byte at different paths.
+
+| Module | SHA-256 of each complete ELF |
+|---|---|
+| entries | `ee6bc60b79643fe44795e1ccd00ef8afb119e6399f681012dbc00b80d3df6d97` |
+| fits | `1632c64990ac321c8454f900e47ff0f75c4bdb0278e96a826f1545b86402bc6f` |
+| scalar | `1868503f757c624b0e14d4576fc351c882c35ed4fa3744b2122e468749915e79` |
+
+All 24 strict Clang commands and all S6b checks passed. The fixture
+tool passed 49 scalar, 30 instruction and 21 image checks. The host
+gate passed 148 static, 113 execution and 83 CLI checks. Open items
+2, 3, 10, 13 and 14 remain in `SPEC.md` section 9.
+
 ## Open
 
 - A t8n or statetest run with a fixture (two transactions on one pre-state): not done. K4 did not need it: the `run --prestate` path is sufficient for the chain test and the differential test.

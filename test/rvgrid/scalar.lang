@@ -1,0 +1,32 @@
+-- S6b U11 coexistence (Q-S6-4): one file holds a contract and a top-level Proof def.
+state State := makeState (count : Nat)
+def init : State := makeState 0
+def keep : Env -> State -> Option (Prod State (List Out)) :=
+  fun e s => some (pair s nil)
+def coexistRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) => Path (F BN254) (fMul BN254 w w) p
+def coexistProof : Proof :=
+  zkProve (F BN254) (F BN254) coexistRel
+    (mkStmt (F BN254) 9)
+    (mkWitness (F BN254) 3)
+    refl
+
+-- Additional pure entries for the S7 survey.
+def divOr : (a b : Nat) -> Nat :=
+  fun (a b : Nat) => option 7 (fun (d : NonZero Nat) => natDiv a d) (nonZero b)
+def remOr : (a b : Nat) -> Nat :=
+  fun (a b : Nat) => option 7 (fun (n : Nat) => n)
+    (map (fun (d : NonZero Nat) => natMod a d) (nonZero b))
+def sameNine : Nat -> Flag := fun (n : Nat) => natEq n 9
+def pick32 : Flag ->
+  (n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15 n16 : Nat) ->
+  (n17 n18 n19 n20 n21 n22 n23 n24 n25 n26 n27 n28 n29 n30 n31 : Nat) -> Nat :=
+  fun (f : Flag)
+      (n1 n2 n3 n4 n5 n6 n7 n8 n9 n10 n11 n12 n13 n14 n15 n16 : Nat)
+      (n17 n18 n19 n20 n21 n22 n23 n24 n25 n26 n27 n28 n29 n30 n31 : Nat) =>
+    flagIf f n1 n31
+def divByZero : Path Nat (divOr 9 0) 7 := refl
+def ordinaryDiv : Path Nat (divOr 9 2) 4 := refl
+def remByZero : Path Nat (remOr 9 0) 7 := refl
+def ordinaryRem : Path Nat (remOr 9 2) 1 := refl
+

@@ -49,7 +49,7 @@ usage: langc [--kit] check PROG
        langc [--kit] run PROG SCRIPT
        langc [--kit] ir PROG
        langc [--kit] abi PROG [--text]
-       langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | -o OUT] [--runtime]
+       langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | --riscv OUT | -o OUT] [--runtime]
        langc [--kit] [--db PATH] add PROG
        langc [--kit] [--db PATH] export DIR
        langc [--kit] [--db PATH] rename OLD NEW
