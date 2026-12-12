@@ -1,0 +1,228 @@
+-- S6 U4 guest circuit grid (Goldilocks / AIR): 16 zkProve entries covering the full circuit op mix.
+
+-- 1. Field arithmetic: fAdd, fSub, fMul, fNeg, fZero, fOne, literals.
+def g01Rel : F Goldilocks -> F Goldilocks -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : F Goldilocks) =>
+    Path (F Goldilocks)
+      (fAdd Goldilocks
+        (fSub Goldilocks (fMul Goldilocks w w) (fNeg Goldilocks w))
+        (fAdd Goldilocks (fZero Goldilocks) (fOne Goldilocks)))
+      p
+def g01Proof : Proof :=
+  zkProve (F Goldilocks) (F Goldilocks) g01Rel
+    (mkStmt (F Goldilocks) 31)
+    (mkWitness (F Goldilocks) 5)
+    refl
+
+-- 2. Field arithmetic at p - 1 (canonical Goldilocks hex literal).
+def g02Max : F Goldilocks := 0xffffffff00000000
+def g02Rel : F Goldilocks -> F Goldilocks -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : F Goldilocks) =>
+    Path (F Goldilocks) (fSub Goldilocks (fMul Goldilocks w w) (fNeg Goldilocks w)) p
+def g02Proof : Proof :=
+  zkProve (F Goldilocks) (F Goldilocks) g02Rel
+    (mkStmt (F Goldilocks) 0)
+    (mkWitness (F Goldilocks) g02Max)
+    refl
+
+-- 3. NonZero field inverse hint: (w + 3) * inv(w) = p.
+def g03Rel : F Goldilocks -> NonZero (F Goldilocks) -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : NonZero (F Goldilocks)) =>
+    Path (F Goldilocks) (fMul Goldilocks (fAdd Goldilocks (nonZeroValue w) 3) (fInv Goldilocks w)) p
+def g03Pub : F Goldilocks := fMul Goldilocks 10 (fInv Goldilocks 7)
+def g03Wit : NonZero (F Goldilocks) := 7
+def g03Proof : Proof :=
+  zkProve (F Goldilocks) (NonZero (F Goldilocks)) g03Rel
+    (mkStmt (F Goldilocks) g03Pub)
+    (mkWitness (NonZero (F Goldilocks)) g03Wit)
+    refl
+
+-- 4. NonZero field inverse at p - 1: inv(-1) * (-1) = 1.
+def g04Rel : F Goldilocks -> NonZero (F Goldilocks) -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : NonZero (F Goldilocks)) =>
+    Path (F Goldilocks) (fMul Goldilocks (fInv Goldilocks w) (fNeg Goldilocks (fOne Goldilocks))) p
+def g04Wit : NonZero (F Goldilocks) := 0xffffffff00000000
+def g04Proof : Proof :=
+  zkProve (F Goldilocks) (NonZero (F Goldilocks)) g04Rel
+    (mkStmt (F Goldilocks) 1)
+    (mkWitness (NonZero (F Goldilocks)) g04Wit)
+    refl
+
+-- 5. Bool logic + boolIf true branch on F.
+def g05Rel : F Goldilocks -> Prod Bool Bool -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : Prod Bool Bool) =>
+    Path (F Goldilocks)
+      (boolIf
+        (boolEq
+          (boolXor (first w) (second w))
+          (boolAnd (boolOr (first w) (second w)) (boolNot (boolAnd (first w) (second w)))))
+        17
+        23)
+      p
+def g05Proof : Proof :=
+  zkProve (F Goldilocks) (Prod Bool Bool) g05Rel
+    (mkStmt (F Goldilocks) 17)
+    (mkWitness (Prod Bool Bool) (pair true false))
+    refl
+
+-- 6. Bool logic + boolIf false branch on F.
+def g06Rel : F Goldilocks -> Prod Bool Bool -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : Prod Bool Bool) =>
+    Path (F Goldilocks)
+      (boolIf (boolAnd (first w) (boolOr (second w) (boolNot (first w)))) 17 23)
+      p
+def g06Proof : Proof :=
+  zkProve (F Goldilocks) (Prod Bool Bool) g06Rel
+    (mkStmt (F Goldilocks) 23)
+    (mkWitness (Prod Bool Bool) (pair false true))
+    refl
+
+-- 7. Field equality (IsZero gadget): both equal (true) and unequal (false), Prod Path.
+def g07Rel : Prod Bool Bool -> Prod (F Goldilocks) (F Goldilocks) -> Type 0 :=
+  fun (p : Prod Bool Bool) => fun (w : Prod (F Goldilocks) (F Goldilocks)) =>
+    Path (Prod Bool Bool)
+      (pair (fEq Goldilocks (first w) (second w)) (fEq Goldilocks (first w) (fAdd Goldilocks (second w) 1)))
+      p
+def g07Proof : Proof :=
+  zkProve (Prod Bool Bool) (Prod (F Goldilocks) (F Goldilocks)) g07Rel
+    (mkStmt (Prod Bool Bool) (pair true false))
+    (mkWitness (Prod (F Goldilocks) (F Goldilocks)) (pair 9 9))
+    refl
+
+-- 8. U32 at 0 and 1, u32ToU64, fFromU64, u32Eq (false).
+def g08Rel : Prod (F Goldilocks) Bool -> Prod U32 U32 -> Type 0 :=
+  fun (p : Prod (F Goldilocks) Bool) => fun (w : Prod U32 U32) =>
+    Path (Prod (F Goldilocks) Bool)
+      (pair
+        (fAdd Goldilocks (fFromU64 Goldilocks (u32ToU64 (first w))) (fFromU64 Goldilocks (u32ToU64 (second w))))
+        (u32Eq (first w) (second w)))
+      p
+def g08Proof : Proof :=
+  zkProve (Prod (F Goldilocks) Bool) (Prod U32 U32) g08Rel
+    (mkStmt (Prod (F Goldilocks) Bool) (pair 1 false))
+    (mkWitness (Prod U32 U32) (pair 0 1))
+    refl
+
+-- 9. U32 at 0xffffffff, u32Add, u32Eq (true), u32ToU64, fFromU64.
+def g09Max : U32 := u32Add 0xfffffffe 1 fits
+def g09Rel : Prod (F Goldilocks) Bool -> U32 -> Type 0 :=
+  fun (p : Prod (F Goldilocks) Bool) => fun (w : U32) =>
+    Path (Prod (F Goldilocks) Bool)
+      (pair (fFromU64 Goldilocks (u32ToU64 w)) (u32Eq w g09Max))
+      p
+def g09Proof : Proof :=
+  zkProve (Prod (F Goldilocks) Bool) U32 g09Rel
+    (mkStmt (Prod (F Goldilocks) Bool) (pair 0xffffffff true))
+    (mkWitness U32 0xffffffff)
+    refl
+
+-- 10. U32 u32Mul edge (65535 * 65537 = 0xffffffff), u32Add, boolIf on U32, u32Eq.
+def g10Mul : U32 := u32Mul 65535 65537 fits
+def g10Small : U32 := u32Add 40 2 fits
+def g10Rel : Prod U32 Bool -> Prod Bool U32 -> Type 0 :=
+  fun (p : Prod U32 Bool) => fun (w : Prod Bool U32) =>
+    Path (Prod U32 Bool)
+      (pair (boolIf (first w) (second w) g10Small) (u32Eq (second w) g10Mul))
+      p
+def g10Proof : Proof :=
+  zkProve (Prod U32 Bool) (Prod Bool U32) g10Rel
+    (mkStmt (Prod U32 Bool) (pair 42 true))
+    (mkWitness (Prod Bool U32) (pair false g10Mul))
+    refl
+
+-- 11. U64 at 0 and 1, u64Eq (false), fFromU64.
+def g11Rel : Prod Bool (F Goldilocks) -> Prod U64 U64 -> Type 0 :=
+  fun (p : Prod Bool (F Goldilocks)) => fun (w : Prod U64 U64) =>
+    Path (Prod Bool (F Goldilocks))
+      (pair (u64Eq (first w) (second w)) (fAdd Goldilocks (fFromU64 Goldilocks (first w)) (fFromU64 Goldilocks (second w))))
+      p
+def g11Proof : Proof :=
+  zkProve (Prod Bool (F Goldilocks)) (Prod U64 U64) g11Rel
+    (mkStmt (Prod Bool (F Goldilocks)) (pair false 1))
+    (mkWitness (Prod U64 U64) (pair 0 1))
+    refl
+
+-- 12. U64 at 0xffffffff and 0x100000000 (2^32 boundary), u64Add, u64Eq (true), fFromU64.
+def g12Pow32 : U64 := u64Add 0xffffffff 1 fits
+def g12Rel : Prod Bool (F Goldilocks) -> Prod U64 U64 -> Type 0 :=
+  fun (p : Prod Bool (F Goldilocks)) => fun (w : Prod U64 U64) =>
+    Path (Prod Bool (F Goldilocks))
+      (pair (u64Eq (second w) g12Pow32) (fAdd Goldilocks (fFromU64 Goldilocks (first w)) (fFromU64 Goldilocks (second w))))
+      p
+def g12Proof : Proof :=
+  zkProve (Prod Bool (F Goldilocks)) (Prod U64 U64) g12Rel
+    (mkStmt (Prod Bool (F Goldilocks)) (pair true 0x1ffffffff))
+    (mkWitness (Prod U64 U64) (pair 0xffffffff 0x100000000))
+    refl
+
+-- 13. U64 at 0xffffffffffffffff (2^64 - 1), u64Add, u64Eq (true), fFromU64.
+def g13Max : U64 := u64Add 0xfffffffffffffffe 1 fits
+def g13PubF : F Goldilocks := fAdd Goldilocks (fFromU64 Goldilocks 0xffffffffffffffff) 1
+def g13Rel : Prod Bool (F Goldilocks) -> U64 -> Type 0 :=
+  fun (p : Prod Bool (F Goldilocks)) => fun (w : U64) =>
+    Path (Prod Bool (F Goldilocks))
+      (pair (u64Eq w g13Max) (fAdd Goldilocks (fFromU64 Goldilocks w) 1))
+      p
+def g13Proof : Proof :=
+  zkProve (Prod Bool (F Goldilocks)) U64 g13Rel
+    (mkStmt (Prod Bool (F Goldilocks)) (pair true g13PubF))
+    (mkWitness U64 0xffffffffffffffff)
+    refl
+
+-- 14. U64 boolIf (true branch) and u64Eq high-limb mismatch (0x100000000 vs 0).
+def g14Rel : Prod U64 Bool -> Prod Bool (Prod U64 U64) -> Type 0 :=
+  fun (p : Prod U64 Bool) => fun (w : Prod Bool (Prod U64 U64)) =>
+    Path (Prod U64 Bool)
+      (pair
+        (boolIf (first w) (first (second w)) (second (second w)))
+        (u64Eq (first (second w)) (second (second w))))
+      p
+def g14Proof : Proof :=
+  zkProve (Prod U64 Bool) (Prod Bool (Prod U64 U64)) g14Rel
+    (mkStmt (Prod U64 Bool) (pair 0x100000000 false))
+    (mkWitness (Prod Bool (Prod U64 U64)) (pair true (pair 0x100000000 0)))
+    refl
+
+-- 15. u32ToU64 with u64Eq (true) and boolIf (false branch on U64).
+def g15Rel : Prod U64 Bool -> Prod U32 Bool -> Type 0 :=
+  fun (p : Prod U64 Bool) => fun (w : Prod U32 Bool) =>
+    Path (Prod U64 Bool)
+      (pair
+        (boolIf (second w) (u32ToU64 (first w)) 0x100000000)
+        (u64Eq (u32ToU64 (first w)) 0xffffffff))
+      p
+def g15Proof : Proof :=
+  zkProve (Prod U64 Bool) (Prod U32 Bool) g15Rel
+    (mkStmt (Prod U64 Bool) (pair 0x100000000 true))
+    (mkWitness (Prod U32 Bool) (pair 0xffffffff false))
+    refl
+
+-- 16. Nested Prod combining F, NonZero (F), Bool, U32, U64 and all equality/select ops.
+def g16Target64 : U64 := u64Add 0x100000000 1 fits
+def g16Rel : Prod (F Goldilocks) Bool -> Prod (Prod (F Goldilocks) (NonZero (F Goldilocks))) (Prod Bool (Prod U32 U64)) -> Type 0 :=
+  fun (p : Prod (F Goldilocks) Bool) =>
+    fun (w : Prod (Prod (F Goldilocks) (NonZero (F Goldilocks))) (Prod Bool (Prod U32 U64))) =>
+      Path (Prod (F Goldilocks) Bool)
+        (pair
+          (fAdd Goldilocks
+            (fMul Goldilocks (first (first w)) (fInv Goldilocks (second (first w))))
+            (boolIf (first (second w))
+              (fFromU64 Goldilocks (u32ToU64 (first (second (second w)))))
+              (fNeg Goldilocks (fOne Goldilocks))))
+          (boolAnd
+            (boolAnd
+              (fEq Goldilocks (fSub Goldilocks (nonZeroValue (second (first w))) 3) (fZero Goldilocks))
+              (u32Eq (first (second (second w))) 10))
+            (u64Eq (second (second (second w))) g16Target64)))
+        p
+def g16PubF : F Goldilocks := fAdd Goldilocks (fMul Goldilocks 5 (fInv Goldilocks 3)) 10
+def g16WitNz : NonZero (F Goldilocks) := 3
+def g16Proof : Proof :=
+  zkProve (Prod (F Goldilocks) Bool)
+    (Prod (Prod (F Goldilocks) (NonZero (F Goldilocks))) (Prod Bool (Prod U32 U64)))
+    g16Rel
+    (mkStmt (Prod (F Goldilocks) Bool) (pair g16PubF true))
+    (mkWitness
+      (Prod (Prod (F Goldilocks) (NonZero (F Goldilocks))) (Prod Bool (Prod U32 U64)))
+      (pair (pair 5 g16WitNz) (pair true (pair 10 0x100000001))))
+    refl

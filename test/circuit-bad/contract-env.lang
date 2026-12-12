@@ -1,0 +1,8 @@
+-- S6b U9 refusal: contract Env and state values are refused in circuit lowering (CIRCUIT_LOWER).
+state State := makeState (held : U256)
+def init : State := makeState 0u
+def sampleAddr : Addr := 0x00000000000000000000000000000000000000aa
+def envRel : Env -> State -> Type 0 :=
+  fun (e : Env) => fun (s : State) => Path Nat (now e) (now e)
+def envProof : Proof :=
+  zkProve Env State envRel (mkStmt Env (makeEnv 1 sampleAddr)) (mkWitness State init) refl

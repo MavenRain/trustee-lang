@@ -1,0 +1,5 @@
+-- S6b U9 refusal: Goldilocks relation built with --plonkish (CIRCUIT_FIELD).
+def glOnlyRel : F Goldilocks -> F Goldilocks -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : F Goldilocks) => Path (F Goldilocks) (fMul Goldilocks w 2) p
+def glOnlyProof : Proof :=
+  zkProve (F Goldilocks) (F Goldilocks) glOnlyRel (mkStmt (F Goldilocks) 42) (mkWitness (F Goldilocks) 21) refl

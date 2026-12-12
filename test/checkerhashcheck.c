@@ -45,12 +45,18 @@ static int copy_source(const char *root, const char *source) {
 }
 
 int main(void) {
-  char root[] = "/tmp/trustee-checker-hash-XXXXXX";
+  /* Q-S6-11: the work folder is in $TMPDIR, or in /tmp when that is not set. */
+  const char *tmp = getenv("TMPDIR");
+  char root[CHECKER_PATH_BYTES / 2];
   char path[CHECKER_PATH_BYTES];
   unsigned char before[CHECKER_HASH_BYTES], after[CHECKER_HASH_BYTES];
   size_t i;
   int ok = 1;
-  if (mkdtemp(root) == NULL) return 1;
+  int root_len = snprintf(root, sizeof root, "%s/trustee-checker-hash-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
+  if (root_len < 0 || (size_t)root_len >= sizeof root || mkdtemp(root) == NULL) {
+    fprintf(stderr, "FAIL checker hash dependencies: no work folder in %s\n", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
+    return 1;
+  }
   for (i = 0; i < sizeof DIRS / sizeof DIRS[0]; i++) {
     snprintf(path, sizeof path, "%s/%s", root, DIRS[i]);
     if (mkdir(path, 0700) != 0) ok = 0;
@@ -92,5 +98,6 @@ int main(void) {
   }
   if (rmdir(root) != 0) ok = 0;
   if (ok) puts("checker hash dependencies: passed");
+  else fputs("FAIL checker hash dependencies: a work folder or hash step failed\n", stderr);
   return ok ? 0 : 1;
 }

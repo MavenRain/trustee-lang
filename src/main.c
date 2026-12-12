@@ -1,18 +1,23 @@
 /* The langc command line. SHARED by the tcc kits.
    Exit 0: ok. Exit 1: the program is refused. Exit 2: usage or IO. */
+#define _POSIX_C_SOURCE 200809L
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
+#include "air.h"
 #include "checker_hash.h"
+#include "cir.h"
 #include "db/export.h"
 #include "db/query.h"
 #include "db/store.h"
 #include "front/check.h"
 #include "front/front.h"
 #include "lower.h"
+#include "plonkish.h"
 #include "target.h"
 
 #define ARENA_LIMIT_BYTES ((size_t)1 << 30)
@@ -69,7 +74,7 @@ static int usage(FILE *err) {
         "       langc [--kit] run PROG SCRIPT\n"
         "       langc [--kit] ir PROG\n"
         "       langc [--kit] abi PROG [--text]\n"
-        "       langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | -o OUT] [--runtime]\n"
+        "       langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | -o OUT] [--runtime]\n"
         "       langc [--kit] [--db PATH] add PROG\n"
         "       langc [--kit] [--db PATH] export DIR\n"
         "       langc [--kit] [--db PATH] rename OLD NEW\n"
@@ -90,7 +95,8 @@ static int find_command(const char *word, Command *out) {
 }
 
 /* The target flags of `langc build` (Q-S5-2). -o is the EVM alias of the S4
-   CLI. --native and --c99 are not S5 targets, so they are USAGE. */
+   CLI. --native and --c99 are not S5 targets, so they are USAGE. --plonkish
+   and --air are the circuit targets (Q-S6-5, S6b U6). */
 static const struct {
   const char *flag;
   BuildTarget target;
@@ -98,6 +104,8 @@ static const struct {
   {"--evm", BUILD_EVM},
   {"--wasm", BUILD_WASM},
   {"--esm", BUILD_ESM},
+  {"--plonkish", BUILD_PLONKISH},
+  {"--air", BUILD_AIR},
   {"-o", BUILD_EVM},
 };
 
@@ -337,14 +345,36 @@ static int query_command(const Options *opt, Arena *arena, Diag *diag) {
   return rc;
 }
 
+/* The circuit targets lower each Proof definition and print the JSON of
+   the target (S6b U6). The other targets lower the contract. Returns 0, 1
+   after a refusal, or 2 after a write failure. */
+static int build_command(Machine *m, const Options *opt, FILE *code) {
+  switch (opt->target) {
+    case BUILD_PLONKISH:
+    case BUILD_AIR: {
+      int plonkish = opt->target == BUILD_PLONKISH;
+      CirProgram prog;
+      memset(&prog, 0, sizeof prog);
+      if (!circuit_lower_program(m, plonkish ? CIR_MODE_PLONKISH : CIR_MODE_AIR, &prog)) return 1;
+      int written = plonkish ? plonkish_write(&prog, code, m->diag) : air_write(&prog, code, m->diag);
+      return written ? 0 : 1 + (ferror(code) != 0);
+    }
+    case BUILD_EVM:
+    case BUILD_WASM:
+    case BUILD_ESM:
+      break;
+  }
+  return lower_build_target(m, opt->target, opt->runtime ? TARGET_PART_RUNTIME : TARGET_PART_MAIN, code);
+}
+
 /* Build code and ABI lines go to a tmpfile first, so a refused command
-   writes nothing on stdout or on OUT. Returns 0, 1 after a refusal, or 2
-   after an IO_WRITE diagnostic. */
+   writes nothing on stdout or on OUT. A failed copy removes a regular
+   OUT file, so no partial file stays (F1, I10). Returns 0, 1 after a
+   refusal, or 2 after an IO_WRITE diagnostic. */
 static int output_command(Machine *m, const Options *opt, Diag *diag) {
   FILE *code = tmpfile();
   if (code == NULL) return diag_fail(diag, "IO_WRITE", NULL, "tmpfile: %s", strerror(errno)) + 2;
-  int status = opt->command == CMD_ABI ? lower_abi(m, code, opt->json)
-    : lower_build_target(m, opt->target, opt->runtime ? TARGET_PART_RUNTIME : TARGET_PART_MAIN, code);
+  int status = opt->command == CMD_ABI ? lower_abi(m, code, opt->json) : build_command(m, opt, code);
   if (status != 0) {
     fclose(code);
     return status;
@@ -366,7 +396,14 @@ static int output_command(Machine *m, const Options *opt, Diag *diag) {
   failed = failed || ferror(code) || fflush(out) != 0 || ferror(out);
   int error = errno;
   fclose(code);
-  if (out != stdout && fclose(out) != 0) failed = 1;
+  if (out != stdout && fclose(out) != 0) {
+    if (!failed) error = errno;
+    failed = 1;
+  }
+  if (failed && opt->out_path != NULL) {
+    struct stat st;
+    if (lstat(opt->out_path, &st) == 0 && S_ISREG(st.st_mode)) (void)remove(opt->out_path);
+  }
   return failed ? diag_fail(diag, "IO_WRITE", NULL, "%s: %s", name, strerror(error)) + 2 : 0;
 }
 

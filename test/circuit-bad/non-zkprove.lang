@@ -1,0 +1,6 @@
+-- S6b U9 refusal: Proof definition that is not a top-level zkProve call (CIRCUIT_ENTRY).
+def baseRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) => Path (F BN254) w p
+def baseProof : Proof :=
+  zkProve (F BN254) (F BN254) baseRel (mkStmt (F BN254) 1) (mkWitness (F BN254) 1) refl
+def aliasProof : Proof := baseProof

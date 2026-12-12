@@ -1,0 +1,5 @@
+-- S6b U9 refusal: open function returning Proof (CIRCUIT_ENTRY).
+def openRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) => Path (F BN254) w p
+def openProof : F BN254 -> Proof :=
+  fun (x : F BN254) => zkProve (F BN254) (F BN254) openRel (mkStmt (F BN254) x) (mkWitness (F BN254) x) refl

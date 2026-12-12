@@ -1,0 +1,11 @@
+no-entry.lang --plonkish CIRCUIT_ENTRY
+no-entry.lang --air CIRCUIT_ENTRY
+open-entry.lang --plonkish CIRCUIT_ENTRY
+non-zkprove.lang --plonkish CIRCUIT_ENTRY
+nat-flag.lang --plonkish CIRCUIT_LOWER
+u256-word.lang --plonkish CIRCUIT_LOWER
+contract-env.lang --plonkish CIRCUIT_LOWER
+bn254-on-air.lang --air CIRCUIT_FIELD
+goldilocks-on-plonkish.lang --plonkish CIRCUIT_FIELD
+unconstrained.lang --plonkish CIRCUIT_UNCONSTRAINED
+unconstrained-air.lang --air CIRCUIT_UNCONSTRAINED

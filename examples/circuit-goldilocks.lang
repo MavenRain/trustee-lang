@@ -1,0 +1,74 @@
+-- S6 U2 guest Goldilocks circuits (AIR): F arith, fInv NonZero hint, Bool, U32, 2-limb U64, fEq.
+
+-- 1. Field arithmetic at p - 1: fMul, fSub, fNeg, fAdd, fZero, fOne, literals.
+def glArithRel : F Goldilocks -> F Goldilocks -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : F Goldilocks) =>
+    Path (F Goldilocks)
+      (fAdd Goldilocks
+        (fSub Goldilocks (fMul Goldilocks w w) (fNeg Goldilocks w))
+        (fAdd Goldilocks (fZero Goldilocks) (fOne Goldilocks)))
+      p
+def glArithProof : Proof :=
+  zkProve (F Goldilocks) (F Goldilocks) glArithRel
+    (mkStmt (F Goldilocks) 1)
+    (mkWitness (F Goldilocks) 0xffffffff00000000)
+    refl
+
+-- 2. NonZero field inverse hint: (w + 2) * inv(w) = p.
+def glInvRel : F Goldilocks -> NonZero (F Goldilocks) -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : NonZero (F Goldilocks)) =>
+    Path (F Goldilocks) (fMul Goldilocks (fAdd Goldilocks (nonZeroValue w) 2) (fInv Goldilocks w)) p
+def glInvPub : F Goldilocks := fMul Goldilocks 9 (fInv Goldilocks 7)
+def glInvWit : NonZero (F Goldilocks) := 7
+def glInvProof : Proof :=
+  zkProve (F Goldilocks) (NonZero (F Goldilocks)) glInvRel
+    (mkStmt (F Goldilocks) glInvPub)
+    (mkWitness (NonZero (F Goldilocks)) glInvWit)
+    refl
+
+-- 3. Bool witness (b*(b-1)=0), boolNot, boolAnd, boolOr, boolXor, boolEq, boolIf.
+def glBoolRel : F Goldilocks -> Prod Bool Bool -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : Prod Bool Bool) =>
+    Path (F Goldilocks)
+      (boolIf
+        (boolEq
+          (boolXor (first w) (second w))
+          (boolNot (boolAnd (first w) (second w))))
+        13
+        29)
+      p
+def glBoolProof : Proof :=
+  zkProve (F Goldilocks) (Prod Bool Bool) glBoolRel
+    (mkStmt (F Goldilocks) 13)
+    (mkWitness (Prod Bool Bool) (pair true false))
+    refl
+
+-- 4. U32 32-bit range check in AIR, u32ToU64, fFromU64.
+def glU32Rel : F Goldilocks -> U32 -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : U32) =>
+    Path (F Goldilocks) (fAdd Goldilocks (fFromU64 Goldilocks (u32ToU64 w)) 5) p
+def glU32Proof : Proof :=
+  zkProve (F Goldilocks) U32 glU32Rel
+    (mkStmt (F Goldilocks) 3735928564)
+    (mkWitness U32 0xdeadbeef)
+    refl
+
+-- 5. U64 as 2 limbs of 32 bits in Goldilocks AIR: 0xffffffffffffffff mod p = 0xfffffffe, + 1 = 0xffffffff.
+def glU64Rel : F Goldilocks -> U64 -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : U64) =>
+    Path (F Goldilocks) (fAdd Goldilocks (fFromU64 Goldilocks w) 1) p
+def glU64Proof : Proof :=
+  zkProve (F Goldilocks) U64 glU64Rel
+    (mkStmt (F Goldilocks) 0xffffffff)
+    (mkWitness U64 0xffffffffffffffff)
+    refl
+
+-- 6. Field equality (IsZero gadget) in Goldilocks AIR.
+def glEqRel : F Goldilocks -> F Goldilocks -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : F Goldilocks) =>
+    Path Bool (fEq Goldilocks (fMul Goldilocks w 2) p) true
+def glEqProof : Proof :=
+  zkProve (F Goldilocks) (F Goldilocks) glEqRel
+    (mkStmt (F Goldilocks) 42)
+    (mkWitness (F Goldilocks) 21)
+    refl

@@ -1,0 +1,2 @@
+-- S6b U9 refusal: program has no top-level zkProve entry (CIRCUIT_ENTRY).
+def bnSum : F BN254 := fAdd BN254 2 3

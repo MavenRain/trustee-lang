@@ -140,7 +140,7 @@ the `tcc-evm-contract` host column (`formers/tcc-evm-contract.md` and
 | F6 | Front end DONE; EVM build PARTIAL (right `fold` over `List` state field; `Nat` fold at runtime word position refused) | Bounded stored-list folds for lazy `earned` checkpointing; no unbounded loop | O13, O15 |
 | F7, F8 | Front end DONE; EVM build PARTIAL (compile-time normalization only) | Static tables and compile-time folds normalize before lowering | O15 |
 | F9 | Front end DONE; EVM build PARTIAL (first-order entries and views only; no run-time closures) | All contract entries and views are first-order word functions | none |
-| F12, F13 | Front end DONE on `Path` since S2 (Cubical TT kernel: `Path`, `PathP`, `I`, `transp`, `hcomp`, `Glue`, S1-7); `Eq` is removed (`Q-S2-2`) | Equality proofs use `Path` with `refl`, `sym`, `cong`, `funExt` and `transp`; proofs erase on EVM | O7, O14 |
+| F12, F13 | Front end DONE on `Path` since S2 (Cubical TT kernel: `Path`, `PathP`, `I`, `transp`, `hcomp` and univalence, S1-7); `Eq` is removed (`Q-S2-2`) | Equality proofs use `Path` with `refl`, `sym`, `cong`, `funExt` and `transp`; proofs erase on EVM | O7, O14 |
 | F15 | PARTIAL: only `domain/domain.lang` declares families; constructors take index or type parameters first (`probe/CAPABILITY.md` section 7) | Retainer and governance types live in core C or `domain/domain.lang` | O15 |
 
 PLAN R2 restricts type formers to finitary cell monads and their duals as
@@ -200,8 +200,8 @@ Excluded from `retainer-lang` because PLAN R5 replaces them: `D`, `Ballot`,
 | `Engagement` | Signed scope of work | `engagement (engClient : Addr) (engFirm : Addr) (engToken : Addr) (engArbiter : Addr) (engScopeHash : Bytes32) (engWindow : Window) (engCountersignedAt : Option Nat) (engCancelledAt : Option Nat)`, checked by `checkEngagement` (`engArbiter` per Q-S4-7). |
 | `Book` | Custody and lazy accrual state | `mkBook (bookFunded : Amount) (bookWithdrawn : Amount) (bookHistory : Amount) (bookCursor : Nat)`. Close runs only at `T = now` with no funding log (Q-S4-6, Q-S4-U11-4). |
 | `Addr`, `U256`, `Bytes32`, `Event`, `Refusal` | EVM carriers and typed refusal code (S1-1) | `Addr` (160-bit), `U256` (256-bit), `Bytes32` (32-byte digest or hash), named `Event` (`UnearnedRevenue`), finite sum `Refusal` for entry-boundary refusals. |
-| `Model`, `Prompt`, `Genome`, `Population`, `Fitness`, `Seed`, `GovProof`, `GovRefusal` | Autonomous LLM governor, genetic algorithm and governance proof (PLAN R5, `DESIGN.md` section 2) | Core in C (`VIS_GUEST`, probe-forced: programs cannot declare families, `probe/CAPABILITY.md` section 7; S8 ports `notary-lang` S9). `Model` carries static disk size `<= 3,000,000,000` bytes (`NMOD` v1 pure integer C99, `int8` weights, `int32` scales; `SCORER` v1 `<= 4306` bytes; peak memory `<= 4,000,000,000` bytes, S1-5). `Genome` is a candidate DB transaction repointing a name (`Bytes <= 4096` + target name `<= 255` B, S1-2). `Population` has static `pop` (`1..32`) and `gens` (`1..64`). `GovProof` carries a full transparent STARK proof of inference, scoring, GA and admission (S1-3, S1-12). `GovRefusal` carries the 7 `GOV_*` codes. |
-| `Bool`, `U32`, `U64`, `FieldId`, `F`, `Stmt`, `Witness`, `Proof` | ZK guest surface (S6a, O20, port of the `notary-lang` `85f7d1c` front end) | Core in C (`VIS_GUEST`). `Bool` has the constructors `true` and `false`; it is a type different from `Flag`. `U32` and `U64` are unsigned words of 32 and 64 bits. `FieldId` has the two values `BN254` (the scalar field Fr) and `Goldilocks` (modulus `2^64 - 2^32 + 1`). `F : FieldId -> Type 0` is the type of canonical field elements. `NonZero` accepts the base types `Nat`, `U256`, `U32`, `U64` and `F p`; another base type gets `TYPE_MISMATCH`. `Stmt : Type 0 -> Type 0` holds the public value of a relation, `Witness : Type 0 -> Type 0` holds the private value, and `Proof : Type 0` is the type of a `zkProve` term. S6a adds 45 `Op` codes (9 for `Bool`, 14 for `U32` and `U64`, 14 for fields, 8 for the proof forms); `src/front/core.h` has 132 `Op` codes in total. |
+| `Model`, `Prompt`, `Genome`, `Population`, `Fitness`, `Seed`, `GovProof`, `GovRefusal` | Autonomous LLM governor, genetic algorithm and governance proof (PLAN R5, `DESIGN.md` section 2) | Core in C (`VIS_GUEST`, probe-forced: programs cannot declare families, `probe/CAPABILITY.md` section 7; S8 ports upstream S9). `Model` carries static disk size `<= 3,000,000,000` bytes (`NMOD` v1 pure integer C99, `int8` weights, `int32` scales; `SCORER` v1 `<= 4306` bytes; peak memory `<= 4,000,000,000` bytes, S1-5). `Genome` is a candidate DB transaction repointing a name (`Bytes <= 4096` + target name `<= 255` B, S1-2). `Population` has static `pop` (`1..32`) and `gens` (`1..64`). `GovProof` carries a full transparent STARK proof of inference, scoring, GA and admission (S1-3, S1-12). `GovRefusal` carries the 7 `GOV_*` codes. |
+| `Bool`, `U32`, `U64`, `FieldId`, `F`, `Stmt`, `Witness`, `Proof` | ZK guest surface (S6a, O20, port of the upstream `85f7d1c` front end) | Core in C (`VIS_GUEST`). `Bool` has the constructors `true` and `false`; it is a type different from `Flag`. `U32` and `U64` are unsigned words of 32 and 64 bits. `FieldId` has the two values `BN254` (the scalar field Fr) and `Goldilocks` (modulus `2^64 - 2^32 + 1`). `F : FieldId -> Type 0` is the type of canonical field elements. `NonZero` accepts the base types `Nat`, `U256`, `U32`, `U64` and `F p`; another base type gets `TYPE_MISMATCH`. `Stmt : Type 0 -> Type 0` holds the public value of a relation, `Witness : Type 0 -> Type 0` holds the private value, and `Proof : Type 0` is the type of a `zkProve` term. S6a adds 45 `Op` codes (9 for `Bool`, 14 for `U32` and `U64`, 14 for fields, 8 for the proof forms); `src/front/core.h` has 132 `Op` codes in total. |
 
 The retainer records live in `domain/domain.lang` (Q-S4-1). Checked
 constructors (`checkSegment`, `checkWindow`, `checkDispute`, `checkRate`,
@@ -272,7 +272,7 @@ run-time trap (`REFUSE_TRAP` on open obligation). Subtraction on `Nat` and
 | `dispute` (`arbitrate` in `examples/retainer.lang`) | `Env -> State -> Id -> Nat -> Sum Refusal (Prod State (List Out))` | Fixed arbiter splits `unearned` residual only by verdict `v` basis points (`checkBps`); never rewrites recognized revenue. Named `arbitrate` in `examples/retainer.lang` because `dispute` is the `Dispute` constructor (rule R4, Q-S4-U11-3). |
 | `close` | `Env -> State -> Id -> Nat -> Sum Refusal (Prod State (List Out))` | In S4 (Q-S4-6, Q-S4-U11-4): closes only at `T = now` when uncancelled and `now >= end`, or when cancelled and a verdict is given; pays final withdrawable to the firm and refunds `unearned - disputed` to the client (`refundedOf` history map). |
 | `amend` (`amendPolicy` in `examples/retainer.lang`) | `Env -> State -> ... -> Sum Refusal (Prod State (List Out))` | Closed in S4 (always returns `inl refuseAmend`, S1-3). Named `amendPolicy` in `examples/retainer.lang` because `amend` is reserved in the DAO signature table (`REFUSE_SIG`, Q-S4-U11-5). In later slices, verifies full governance STARK proof on chain (S1-3, S1-4, S1-12) and appends `(now, policy_new)` to policy history (`REFUSE_HISTORY_WRITE`). |
-| `mkModel`, `mkPrompt`, `mkGenome`, `seedFromRoot`, `infer`, `score`, `govSelect`, `govCrossover`, `govMutate`, `govEvolve`, `govProve`, `govVerify`, `govAmend` | Governance operations (S8 port of `notary-lang` S9, plus S9/S10 proof generation and verification) | Deterministic pure-integer `NMOD` v1 inference, `SCORER` v1 scoring, SHA-256 counter-DRBG genetic algorithm (`pop <= 32`, `gens <= 64`, elitist argmax with lowest-index tie-break), full STARK proving and verification, and atomic candidate DB transaction admission (`langc amend`, S1-2). |
+| `mkModel`, `mkPrompt`, `mkGenome`, `seedFromRoot`, `infer`, `score`, `govSelect`, `govCrossover`, `govMutate`, `govEvolve`, `govProve`, `govVerify`, `govAmend` | Governance operations (S8 port of upstream S9, plus S9/S10 proof generation and verification) | Deterministic pure-integer `NMOD` v1 inference, `SCORER` v1 scoring, SHA-256 counter-DRBG genetic algorithm (`pop <= 32`, `gens <= 64`, elitist argmax with lowest-index tie-break), full STARK proving and verification, and atomic candidate DB transaction admission (`langc amend`, S1-2). |
 | `true`, `false`, `boolIf`, `boolNot`, `boolAnd`, `boolOr`, `boolXor`, `boolEq` | `true, false : Bool`; `boolIf : Bool -> A -> A -> A`; `boolNot : Bool -> Bool`; `boolAnd, boolOr, boolXor, boolEq : Bool -> Bool -> Bool` | `Bool` logic of the ZK guest surface (S6a). The type `A` of `boolIf` comes from the expected type or from the second argument. |
 | `u32Add`, `u32Mul`, `u64Add` | `u32Add : (a b : U32) -> U32AddFits a b -> U32`; `u32Mul : (a b : U32) -> U32MulFits a b -> U32`; `u64Add : (a b : U64) -> U64AddFits a b -> U64` | Exact word arithmetic under S1-9. The third argument is a static no-overflow proof. A program writes the proof `fits` when the two operands are literals and the result is in range; else the checker gives `REFUSE_TRAP`. There is no run-time trap. |
 | `U32AddFits`, `U32MulFits`, `U64AddFits`, `u32AddFits`, `u32MulFits`, `u64AddFits` | `U32AddFits, U32MulFits : U32 -> U32 -> Type 0`; `U64AddFits : U64 -> U64 -> Type 0`; `u32AddFits : (a b : U32) -> Option (U32AddFits a b)`, and the same form for `u32MulFits` and `u64AddFits` | The no-overflow proof types, and the operations that decide them for values that are not literals (`none` when the result is out of range). |
@@ -371,16 +371,25 @@ One target flag per `langc build PROG <TARGET> OUT` call. Run targets `--native`
 and `--c99` are excluded (`design/DESIGN.md` section 5, Q1); `langc eval`
 is the reference evaluator for differential checks.
 
+Use this build command.
+
+    langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | -o OUT] [--runtime]
+
 From S5 the run target flags are `--evm OUT`, `--wasm OUT` and `--esm OUT`
-(Q-S5-2). `-o OUT` and a bare `langc build PROG` stay as EVM aliases.
-`--runtime` is legal only with the EVM target. `langc build` refuses
-`--native`, `--c99`, two target flags in one call, and `--runtime` with
-`--wasm` or `--esm`. `langc abi` stays a separate command. A refused build
-does not create or change `OUT`: `src/main.c` writes to a temporary file and
-copies it to `OUT` only on status 0. `lower_build_target` of `src/lower.c`
+(Q-S5-2). The S6b circuit target flags are `--plonkish OUT` and
+`--air OUT` (`src/plonkish.c`, `src/air.c`). `-o OUT` and a bare
+`langc build PROG` stay as EVM aliases. `--runtime` is legal only with the
+EVM target. `langc build` refuses `--native`, `--c99`, two target flags in
+one call, and `--runtime` with `--wasm`, `--esm`, `--plonkish` or `--air`.
+For circuit targets, `circuit_lower_program` in `src/circuit.c` selects
+proof definitions (section 7.2). `langc abi` stays a separate command.
+A refusal leaves `OUT` absent or unchanged. `src/main.c` writes to a
+temporary file and copies it to `OUT` only on success. If the copy or
+close fails, it removes the partial file. For the run targets,
+`lower_build_target` of `src/lower.c`
 makes one `LowerContract` (the IR program, the initial storage pairs and the
-view flags; `src/lower.h`) and gives it to the writer of the selected
-target. `src/ir.h` did not change in S5.
+view flags; `src/lower.h`) and gives it to the writer of the selected run
+target. `src/ir.h` did not change in S5 or S6b.
 
 ### 7.1 Run targets (T1)
 
@@ -472,7 +481,7 @@ target. `src/ir.h` did not change in S5.
      Governance proofs do not erase: `amend` invokes the on-chain STARK
      verifier before updating policy history.
 2. **Wasm module (`--wasm OUT`)**: a Wasm 1.0 MVP binary with no trap
-   (Q-S5-3, Q-S5-4; port of `notary-lang` S2/S5).
+   (Q-S5-3, Q-S5-4; port of upstream S2/S5).
    - **Words**: each IR value is one 256-bit little-endian word of 4 `i64`
      limbs in a fixed 32-byte slot of linear memory. `mul` uses widened
      32-bit products. `divmod` is a 256-step shift-subtract loop and gives 0
@@ -494,7 +503,7 @@ target. `src/ir.h` did not change in S5.
      out of the memory bounds. `wasm-validate` also checks each module.
 3. **JS ES module (`--esm OUT`)**: one ES module with `BigInt` 256-bit words
    (`BigInt.asUintN(256, ...)`), no `throw`, and Keccak-256 in the module
-   (Q-S5-3; port of `notary-lang` S5).
+   (Q-S5-3; port of upstream S5).
    - **Host ABI**: each export takes a `host` object with the same 6 hooks
      as the Wasm target.
    - **Exports**: `initStorage` (the initial storage pairs), `__init(host)`
@@ -530,12 +539,64 @@ and ESM scans pass on 15 of 15 programs.
 
 | Form | CLI flag | Specification |
 |---|---|---|
-| PLONKish, AIR | `--plonkish OUT`, `--air OUT` | Single constraint IR, two JSON printers (BN254 Fr and Goldilocks; port `notary-lang` S6). `cir_check` and `build/sattool` verify every grid witness before emit. |
-| RISC-V zkVM ELF | `--riscv OUT` | Static RV64IM ELF64 targeting the SP1 `v6.3.1` ABI with 6 pinned syscalls (S1-10; port `notary-lang` S8). Checked by `build/rvtool --check` and `--run`. |
+| PLONKish, AIR | `--plonkish OUT`, `--air OUT` | One constraint IR and two JSON writers. The compiler checks each witness before it writes JSON. The gate checks the file independently. |
+| RISC-V zkVM ELF | `--riscv OUT` | Static RV64IM ELF64 targeting the SP1 `v6.3.1` ABI with 6 pinned syscalls (S1-10; port upstream S8). Checked by `build/rvtool --check` and `--run`. |
 | zkml Circuit IR | `--zkml OUT` | Model forward pass emitted as `zkml-lang` Circuit IR word stream with LLZK/Halo2/Plonky3 printers (S9). Constrains `SCORER` v1 `score` and, under the reading of S1-3 below, `NMOD` v1 `infer`. |
 | EVM verifier bytecode | `--verifier OUT` | On-chain verifier bytecode gating `amend` (S10), using only `KECCAK256`, `MULMOD`, `ADDMOD` (and at most modular exponentiation precompile `0x05`), never BN254 curve or pairing precompiles `0x06`, `0x07`, `0x08` (S1-12). |
 
-**Governance proof path (S1-2, S1-3, S1-4, S1-12)**:
+#### Circuit files (S6b)
+
+Each circuit entry is a closed top-level `Proof` definition. Its body
+must call `zkProve` with a closed `mkStmt` and `mkWitness`. The relation
+must reduce to a `Path`. A program can contain a contract and proofs.
+The circuit targets skip the contract. The run targets skip the proofs.
+For example, `test/circuit-coexist.lang` builds on EVM, Wasm, ESM and
+PLONKish.
+
+The compiler writes a JSON object with a version key, `field` and a
+`circuits` array. Each array item pairs a `circuit` with its `witness`.
+The file contains the witness values. Keep it private if the witness
+is private. The file does not prove an amendment.
+
+| Flag | Version key and value | Field | Constraints |
+|---|---|---|---|
+| `--plonkish` | `"trustee-plonkish":1` | `"bn254-fr"` | Polynomial gates, copies and lookups over BN254 Fr |
+| `--air` | `"trustee-air":1` | `"goldilocks"` | Boundary and transition constraints on a trace of `2^k` rows |
+
+For example, run these commands from the repository root.
+
+    build/langc build examples/circuit-bn254.lang --plonkish bn254.json
+    build/sattool bn254.json
+    build/langc build examples/circuit-goldilocks.lang --air goldilocks.json
+    build/sattool goldilocks.json
+
+| Refusal | Cause |
+|---|---|
+| `CIRCUIT_ENTRY` | No proof, an open proof, or an invalid entry form |
+| `CIRCUIT_FIELD` | The field does not match the target |
+| `CIRCUIT_LOWER` | The relation uses an unsupported type, operation or contract value, or exceeds a limit |
+| `CIRCUIT_UNCONSTRAINED` | A witness value has no constraint |
+| `CIRCUIT_UNSAT` | The witness fails a constraint |
+
+For E-5, `cir_check` checks each circuit in memory before either writer
+runs. In the gate, `build/sattool` reads the JSON and checks the
+constraints independently. `build/cirtool` tests 8 hand-built cases,
+8 faults in lowered circuits and 2 JSON cases. The circuit gate runs
+16 witness cases per writer and 2 public-input cases per writer. For
+AIR it requires 8 rows at `k = 3` for 5 public values and 64 rows at
+`k = 6` for 33. This checks trace growth and the last padding cell.
+
+The gate builds each of these files twice. Both SHA-256 digests must
+match the value in the table.
+
+| File | SHA-256 |
+|---|---|
+| `bn254.json` | `d4976f6447ff274cae8967cad0b125e772f87942dc7dffbccc843208a8fc72b9` |
+| `grid-bn254.json` | `c55fc94e59298a78e983ceb31e672a2059fc34265b87d6f45b31e1dae96ac06b` |
+| `goldilocks.json` | `6240830bca4cb129593426ce8986ef8b64ac14331de46483c97b0a2d1470da09` |
+| `grid-goldilocks.json` | `a44673ec24f21c7b498af4ef397211019f3d7f0ea69193ae4807856f176f299a` |
+
+#### Governance proof path (S1-2, S1-3, S1-4, S1-12)
 
 - **Amendment unit (S1-2)**: one mechanism: a candidate database
   transaction repointing a name. A contract policy amendment is the case
@@ -580,7 +641,7 @@ and ESM scans pass on 15 of 15 programs.
   21.0.0`. EVM test runner: `geth evm 1.14.12-stable`. Wasm and ESM test
   tools (S5): `node v23.10.0`, and `wasm-validate` and `wat2wasm` of WABT
   `1.0.39`. Vendored SQLite:
-  `3.54.1` (`vendor/sqlite/PIN`, copied from `notary-lang` `2f8bab8`, built
+  `3.54.1` (`vendor/sqlite/PIN`, copied from upstream `2f8bab8`, built
   with `-DSQLITE_DISABLE_INTRINSIC`).
 - **Probe facts setting design (`probe/CAPABILITY.md`)**:
   - `langc` takes one file and has no `import`; S3 moves the unit to
@@ -608,9 +669,12 @@ and ESM scans pass on 15 of 15 programs.
   mock/diff, `sqlite-probe` requiring `foreign_keys 1`, and the em-dash and
   en-dash scan outside `design/DESIGN.md`). S5 added `test/notrap.sh`
   (`build/notraptool`), `test/wasm.sh`, `test/esmtool.sh`
-  (`build/esmtool`), `test/esm.sh` and `test/grid4.sh`. Later slices add
-  `sattool`, `rvtool`, `govtool`, zkml validation, and native + on-chain
-  STARK verification.
+  (`build/esmtool`), `test/esm.sh` and `test/grid4.sh`. S6b adds the
+  errand-lang circuit gate `test/errand/circuit.lang` (`Q-S6-12`). It runs
+  `build/cirtool` and `build/sattool` and checks both targets (section 7.2).
+  Later slices add
+  `rvtool`, `govtool`, zkml validation, and native + on-chain STARK
+  verification.
 
 ## 9. Open items
 
@@ -639,8 +703,8 @@ and ESM scans pass on 15 of 15 programs.
 - **O6 (`Q-S1-6`, A1)**. RULED 2026-12-07 (USER): "Private; outward steps
   wait (Recommended)". Repo stays private; outward discovery, payment
   deployments and public flip wait for explicit USER action or go-ahead.
-- **O7 (`Q-S1-7`, R2)**. RULED 2026-12-07 (USER): "Port notary-lang S2
-  kernel (Recommended)".
+- **O7 (`Q-S1-7`, R2)**. On 2026-12-07 the user selected the upstream
+  S2 kernel port.
 - **O8 (`Q-S1-8`, R3)**. RULED 2026-12-07 (USER): "Poseidon2 over BN254 Fr
   (Recommended)". 32-byte BE, version element 1.
 - **O9 (`Q-S1-9`, R1)**. RULED 2026-12-07 (USER): "Static obligations
@@ -663,10 +727,10 @@ and ESM scans pass on 15 of 15 programs.
 - **O13** (RULED in S2, `Q-S2-1`: "Host tool limit"). The evaluator step
   limit (`EVAL_FUEL` = 20,000,000) and depth limit (`EVAL_DEPTH` = 2000) are
   limits of the `langc` tool. A program that reaches a limit gets a tool
-  diagnostic, not a guest trap (the same ruling as `notary-lang` `Q-S2-3`).
+  diagnostic, not a guest trap (the same ruling as upstream `Q-S2-3`).
 - **O14** (RULED in S2, `Q-S2-2`: "Path replaces Eq"). `Eq` and `OP_EQ` are
   removed. `refl`, `sym`, `cong`, `funExt` and `transp` work on `Path`, and
-  each guest use of `Eq` was rewritten (the same ruling as `notary-lang`
+  each guest use of `Eq` was rewritten (the same ruling as upstream
   `Q-S2-4`).
 - **O15** (Probe-forced, `probe/CAPABILITY.md` section 7). Placement of
   retainer and governance core types: core in C (`VIS_GUEST`) vs
@@ -708,9 +772,9 @@ and ESM scans pass on 15 of 15 programs.
   rows of `test/run/retainer.script` cover the retainer entries. S5 added
   the Wasm and ESM columns for `retainer.lang` (3-way row of
   `test/grid4.sh`, Q-S5-6). The EVM column stays open.
-- **O20** (RULED in S6 U1, `Q-S6-1`, `Q-S6-2`, `Q-S6-3` and `Q-S6-10`). The
-  circuit entry form and the cut of S6:
-  - `Q-S6-1` ("Port the zkProve surface"): S6 adds the `notary-lang` ZK guest
+- **O20** (S6 rulings). The compiler uses these rules for circuit entries,
+  target selection and the gate.
+  - `Q-S6-1` ("Port the zkProve surface"): S6 adds the upstream ZK guest
     surface to the front end (`F BN254`, `F Goldilocks`, `U32`, `U64`,
     `mkStmt`, `mkWitness`, `zkProve`, `Proof`). The flags `--plonkish` and
     `--air` (S6b) lower a `zkProve` relation, not a contract entry. The
@@ -720,12 +784,40 @@ and ESM scans pass on 15 of 15 programs.
     on top of `src/db/fr.c`. `src/db/fr.c` does not change.
   - `Q-S6-3` ("Verbatim types"): a `zkProve` relation uses `F BN254`,
     `F Goldilocks`, `NonZero` over `F`, `Bool`, `U32`, `U64` and `Prod`, as
-    in `notary-lang`. A relation that uses `Nat`, `Flag`, `U256`, `Addr` or
+    in upstream. A relation that uses `Nat`, `Flag`, `U256`, `Addr` or
     `Bytes32` gets the refusal `CIRCUIT_LOWER` (S6b).
+  - `Q-S6-4`. Only closed proof definitions are circuit entries. A contract
+    can share their file. A relation cannot depend on state, `Env`, `Out`
+    or events. See section 7.2 for the refusal codes.
+  - `Q-S6-5`. Use `"trustee-plonkish":1` and `"trustee-air":1` as the
+    format identifiers. The reader checks the identifier and the field.
+  - `Q-S6-7`. Run the circuit checks as a separate gate after `grid4`.
+    Print the counts for each group. `Q-S6-12` specifies the runner.
+  - `Q-S6-9`. Put the lowering in `src/circuit.c` next to `src/lower.c`.
+    The back end is outside `CHECKER_FILES`. S6b keeps the S6a checker hash.
   - `Q-S6-10` ("S6a surface, S6b circuits"): S6 has two closes and two
     commits. S6a is the guest surface and the field module. S6b is the
     constraint IR, `cir_check`, the two printers, `build/sattool`,
     `build/cirtool`, the flags `--plonkish` and `--air`, and the grid.
+  - `Q-S6-11` ("Use `$TMPDIR` + `FAIL` line"): `test/checkerhashcheck.c`
+    takes its work folder from `$TMPDIR` (fallback `/tmp`) and prints a
+    `FAIL` line when `mkdtemp` or a check fails.
+  - `Q-S6-12` ("errand-lang program"): the S6b circuit gate is the
+    errand-lang program `test/errand/circuit.lang`, run from `make check`
+    through the `Makefile` variable `ERRAND_LANGC`.
+
+### Work still open after S6b
+
+The numbers below are the project issue numbers. O19 above describes
+the size limit for item 14.
+
+| Item | Work still open |
+|---|---|
+| 2 | On an absent database, `langc rename` creates an empty file before it returns `no name`. |
+| 3 | Every caller sets `QueryEnv.out_limit` to 0. The gate does not test truncation in `query_rows`. |
+| 10 | If two names share a hash, `store_finals` uses only the first outside name to find a member of R. |
+| 13 | The gate does not test the `recheck == NULL` refusal for a repoint with dependents. |
+| 14 | Add sharing or common subexpression elimination before the retainer EVM rows. Keep the 3-way Wasm and ESM row (`Q-S5-6`). |
 
 ## 10. Milestones
 
@@ -812,5 +904,22 @@ diff rows, 43 emit execution regressions, 17598 time checks, 3990 U256 law
 checks, 17 `notrap` checks, 41 `wasm` checks, 20 `esmtool` checks, 42 `esm`
 checks and `grid4: 56 checked` with 0 failures). The U4 replay of the U2 and
 U3 mutant scripts killed 6 of 6 mutants. The EVM column of
-`examples/retainer.lang` stays open (O19). Next: S6b (constraint IR,
-`cir_check`, `--plonkish` and `--air`).
+`examples/retainer.lang` stays open (O19).
+
+S6b is done (2026-12-11, U5 to U12). Both circuit targets use the same
+constraint IR. Section 7.2 specifies the two formats and the checks.
+`make check` passed with 0 failures. The checker hash is unchanged.
+
+| S6b gate | Result |
+|---|---|
+| Front end | 50 examples, 0 failed. 20 parse, 250 check and 4 kit-only refusals. 296 evaluations. |
+| Database | 68 checks. Guest 40 accepted, 26 round trips. Kit 50 accepted, 29 round trips. 0 excluded names. |
+| Run and build | 8 runs, 10 run refusals, 8 of 8 assembler checks, 29 EVM scans, 4 builds, 21 lower refusals, 149 build checks. |
+| Execution | 31 dispatch checks, 131 EVM steps, 15 mock rows, 29 differential rows, 43 emit regressions. |
+| Arithmetic | 17,598 time checks, 3,990 U256 law checks, 55 field checks. Checker hash dependency tests passed. |
+| Run targets | 17 no-trap checks, 41 Wasm checks, 20 ES module scans, 42 ES module checks, 56 cross-target checks. |
+| Circuit tools | 8 synthetic rows, 8 unsatisfied rows, 2 JSON rows. 14 bad PLONKish files and 15 bad AIR files. |
+| Circuit builds | 16 refusals, 1 smoke test, 2 lowerings. Each target produced 6 example circuits with 6 valid witnesses. |
+| Circuit grid | 16 witnesses and 2 public-input witnesses per writer. 4 coexistence targets. 4 file hashes, 0 mismatches. 0 failures. |
+
+Next: S7 (RISC-V zkVM ELF).

@@ -1,0 +1,228 @@
+-- S6 U4 guest circuit grid (BN254 / PLONKish): 16 zkProve entries covering the full circuit op mix.
+
+-- 1. Field arithmetic: fAdd, fSub, fMul, fNeg, fZero, fOne, literals.
+def g01Rel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) =>
+    Path (F BN254)
+      (fAdd BN254
+        (fSub BN254 (fMul BN254 w w) (fNeg BN254 w))
+        (fAdd BN254 (fZero BN254) (fOne BN254)))
+      p
+def g01Proof : Proof :=
+  zkProve (F BN254) (F BN254) g01Rel
+    (mkStmt (F BN254) 31)
+    (mkWitness (F BN254) 5)
+    refl
+
+-- 2. Field arithmetic at r - 1 (canonical 254-bit hex literal).
+def g02Max : F BN254 := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000
+def g02Rel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) =>
+    Path (F BN254) (fSub BN254 (fMul BN254 w w) (fNeg BN254 w)) p
+def g02Proof : Proof :=
+  zkProve (F BN254) (F BN254) g02Rel
+    (mkStmt (F BN254) 0)
+    (mkWitness (F BN254) g02Max)
+    refl
+
+-- 3. NonZero field inverse hint: (w + 3) * inv(w) = p.
+def g03Rel : F BN254 -> NonZero (F BN254) -> Type 0 :=
+  fun (p : F BN254) => fun (w : NonZero (F BN254)) =>
+    Path (F BN254) (fMul BN254 (fAdd BN254 (nonZeroValue w) 3) (fInv BN254 w)) p
+def g03Pub : F BN254 := fMul BN254 10 (fInv BN254 7)
+def g03Wit : NonZero (F BN254) := 7
+def g03Proof : Proof :=
+  zkProve (F BN254) (NonZero (F BN254)) g03Rel
+    (mkStmt (F BN254) g03Pub)
+    (mkWitness (NonZero (F BN254)) g03Wit)
+    refl
+
+-- 4. NonZero field inverse at r - 1: inv(-1) * (-1) = 1.
+def g04Rel : F BN254 -> NonZero (F BN254) -> Type 0 :=
+  fun (p : F BN254) => fun (w : NonZero (F BN254)) =>
+    Path (F BN254) (fMul BN254 (fInv BN254 w) (fNeg BN254 (fOne BN254))) p
+def g04Wit : NonZero (F BN254) := 0x30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000
+def g04Proof : Proof :=
+  zkProve (F BN254) (NonZero (F BN254)) g04Rel
+    (mkStmt (F BN254) 1)
+    (mkWitness (NonZero (F BN254)) g04Wit)
+    refl
+
+-- 5. Bool logic + boolIf true branch on F.
+def g05Rel : F BN254 -> Prod Bool Bool -> Type 0 :=
+  fun (p : F BN254) => fun (w : Prod Bool Bool) =>
+    Path (F BN254)
+      (boolIf
+        (boolEq
+          (boolXor (first w) (second w))
+          (boolAnd (boolOr (first w) (second w)) (boolNot (boolAnd (first w) (second w)))))
+        17
+        23)
+      p
+def g05Proof : Proof :=
+  zkProve (F BN254) (Prod Bool Bool) g05Rel
+    (mkStmt (F BN254) 17)
+    (mkWitness (Prod Bool Bool) (pair true false))
+    refl
+
+-- 6. Bool logic + boolIf false branch on F.
+def g06Rel : F BN254 -> Prod Bool Bool -> Type 0 :=
+  fun (p : F BN254) => fun (w : Prod Bool Bool) =>
+    Path (F BN254)
+      (boolIf (boolAnd (first w) (boolOr (second w) (boolNot (first w)))) 17 23)
+      p
+def g06Proof : Proof :=
+  zkProve (F BN254) (Prod Bool Bool) g06Rel
+    (mkStmt (F BN254) 23)
+    (mkWitness (Prod Bool Bool) (pair false true))
+    refl
+
+-- 7. Field equality (IsZero gadget): both equal (true) and unequal (false), Prod Path.
+def g07Rel : Prod Bool Bool -> Prod (F BN254) (F BN254) -> Type 0 :=
+  fun (p : Prod Bool Bool) => fun (w : Prod (F BN254) (F BN254)) =>
+    Path (Prod Bool Bool)
+      (pair (fEq BN254 (first w) (second w)) (fEq BN254 (first w) (fAdd BN254 (second w) 1)))
+      p
+def g07Proof : Proof :=
+  zkProve (Prod Bool Bool) (Prod (F BN254) (F BN254)) g07Rel
+    (mkStmt (Prod Bool Bool) (pair true false))
+    (mkWitness (Prod (F BN254) (F BN254)) (pair 9 9))
+    refl
+
+-- 8. U32 at 0 and 1, u32ToU64, fFromU64, u32Eq (false).
+def g08Rel : Prod (F BN254) Bool -> Prod U32 U32 -> Type 0 :=
+  fun (p : Prod (F BN254) Bool) => fun (w : Prod U32 U32) =>
+    Path (Prod (F BN254) Bool)
+      (pair
+        (fAdd BN254 (fFromU64 BN254 (u32ToU64 (first w))) (fFromU64 BN254 (u32ToU64 (second w))))
+        (u32Eq (first w) (second w)))
+      p
+def g08Proof : Proof :=
+  zkProve (Prod (F BN254) Bool) (Prod U32 U32) g08Rel
+    (mkStmt (Prod (F BN254) Bool) (pair 1 false))
+    (mkWitness (Prod U32 U32) (pair 0 1))
+    refl
+
+-- 9. U32 at 0xffffffff, u32Add, u32Eq (true), u32ToU64, fFromU64.
+def g09Max : U32 := u32Add 0xfffffffe 1 fits
+def g09Rel : Prod (F BN254) Bool -> U32 -> Type 0 :=
+  fun (p : Prod (F BN254) Bool) => fun (w : U32) =>
+    Path (Prod (F BN254) Bool)
+      (pair (fFromU64 BN254 (u32ToU64 w)) (u32Eq w g09Max))
+      p
+def g09Proof : Proof :=
+  zkProve (Prod (F BN254) Bool) U32 g09Rel
+    (mkStmt (Prod (F BN254) Bool) (pair 0xffffffff true))
+    (mkWitness U32 0xffffffff)
+    refl
+
+-- 10. U32 u32Mul edge (65535 * 65537 = 0xffffffff), u32Add, boolIf on U32, u32Eq.
+def g10Mul : U32 := u32Mul 65535 65537 fits
+def g10Small : U32 := u32Add 40 2 fits
+def g10Rel : Prod U32 Bool -> Prod Bool U32 -> Type 0 :=
+  fun (p : Prod U32 Bool) => fun (w : Prod Bool U32) =>
+    Path (Prod U32 Bool)
+      (pair (boolIf (first w) (second w) g10Small) (u32Eq (second w) g10Mul))
+      p
+def g10Proof : Proof :=
+  zkProve (Prod U32 Bool) (Prod Bool U32) g10Rel
+    (mkStmt (Prod U32 Bool) (pair 42 true))
+    (mkWitness (Prod Bool U32) (pair false g10Mul))
+    refl
+
+-- 11. U64 at 0 and 1, u64Eq (false), fFromU64.
+def g11Rel : Prod Bool (F BN254) -> Prod U64 U64 -> Type 0 :=
+  fun (p : Prod Bool (F BN254)) => fun (w : Prod U64 U64) =>
+    Path (Prod Bool (F BN254))
+      (pair (u64Eq (first w) (second w)) (fAdd BN254 (fFromU64 BN254 (first w)) (fFromU64 BN254 (second w))))
+      p
+def g11Proof : Proof :=
+  zkProve (Prod Bool (F BN254)) (Prod U64 U64) g11Rel
+    (mkStmt (Prod Bool (F BN254)) (pair false 1))
+    (mkWitness (Prod U64 U64) (pair 0 1))
+    refl
+
+-- 12. U64 at 0xffffffff and 0x100000000 (2^32 boundary), u64Add, u64Eq (true), fFromU64.
+def g12Pow32 : U64 := u64Add 0xffffffff 1 fits
+def g12Rel : Prod Bool (F BN254) -> Prod U64 U64 -> Type 0 :=
+  fun (p : Prod Bool (F BN254)) => fun (w : Prod U64 U64) =>
+    Path (Prod Bool (F BN254))
+      (pair (u64Eq (second w) g12Pow32) (fAdd BN254 (fFromU64 BN254 (first w)) (fFromU64 BN254 (second w))))
+      p
+def g12Proof : Proof :=
+  zkProve (Prod Bool (F BN254)) (Prod U64 U64) g12Rel
+    (mkStmt (Prod Bool (F BN254)) (pair true 0x1ffffffff))
+    (mkWitness (Prod U64 U64) (pair 0xffffffff 0x100000000))
+    refl
+
+-- 13. U64 at 0xffffffffffffffff (2^64 - 1), u64Add, u64Eq (true), fFromU64.
+def g13Max : U64 := u64Add 0xfffffffffffffffe 1 fits
+def g13PubF : F BN254 := fAdd BN254 (fFromU64 BN254 0xffffffffffffffff) 1
+def g13Rel : Prod Bool (F BN254) -> U64 -> Type 0 :=
+  fun (p : Prod Bool (F BN254)) => fun (w : U64) =>
+    Path (Prod Bool (F BN254))
+      (pair (u64Eq w g13Max) (fAdd BN254 (fFromU64 BN254 w) 1))
+      p
+def g13Proof : Proof :=
+  zkProve (Prod Bool (F BN254)) U64 g13Rel
+    (mkStmt (Prod Bool (F BN254)) (pair true g13PubF))
+    (mkWitness U64 0xffffffffffffffff)
+    refl
+
+-- 14. U64 boolIf (true branch) and u64Eq high-limb mismatch (0x100000000 vs 0).
+def g14Rel : Prod U64 Bool -> Prod Bool (Prod U64 U64) -> Type 0 :=
+  fun (p : Prod U64 Bool) => fun (w : Prod Bool (Prod U64 U64)) =>
+    Path (Prod U64 Bool)
+      (pair
+        (boolIf (first w) (first (second w)) (second (second w)))
+        (u64Eq (first (second w)) (second (second w))))
+      p
+def g14Proof : Proof :=
+  zkProve (Prod U64 Bool) (Prod Bool (Prod U64 U64)) g14Rel
+    (mkStmt (Prod U64 Bool) (pair 0x100000000 false))
+    (mkWitness (Prod Bool (Prod U64 U64)) (pair true (pair 0x100000000 0)))
+    refl
+
+-- 15. u32ToU64 with u64Eq (true) and boolIf (false branch on U64).
+def g15Rel : Prod U64 Bool -> Prod U32 Bool -> Type 0 :=
+  fun (p : Prod U64 Bool) => fun (w : Prod U32 Bool) =>
+    Path (Prod U64 Bool)
+      (pair
+        (boolIf (second w) (u32ToU64 (first w)) 0x100000000)
+        (u64Eq (u32ToU64 (first w)) 0xffffffff))
+      p
+def g15Proof : Proof :=
+  zkProve (Prod U64 Bool) (Prod U32 Bool) g15Rel
+    (mkStmt (Prod U64 Bool) (pair 0x100000000 true))
+    (mkWitness (Prod U32 Bool) (pair 0xffffffff false))
+    refl
+
+-- 16. Nested Prod combining F, NonZero (F), Bool, U32, U64 and all equality/select ops.
+def g16Target64 : U64 := u64Add 0x100000000 1 fits
+def g16Rel : Prod (F BN254) Bool -> Prod (Prod (F BN254) (NonZero (F BN254))) (Prod Bool (Prod U32 U64)) -> Type 0 :=
+  fun (p : Prod (F BN254) Bool) =>
+    fun (w : Prod (Prod (F BN254) (NonZero (F BN254))) (Prod Bool (Prod U32 U64))) =>
+      Path (Prod (F BN254) Bool)
+        (pair
+          (fAdd BN254
+            (fMul BN254 (first (first w)) (fInv BN254 (second (first w))))
+            (boolIf (first (second w))
+              (fFromU64 BN254 (u32ToU64 (first (second (second w)))))
+              (fNeg BN254 (fOne BN254))))
+          (boolAnd
+            (boolAnd
+              (fEq BN254 (fSub BN254 (nonZeroValue (second (first w))) 3) (fZero BN254))
+              (u32Eq (first (second (second w))) 10))
+            (u64Eq (second (second (second w))) g16Target64)))
+        p
+def g16PubF : F BN254 := fAdd BN254 (fMul BN254 5 (fInv BN254 3)) 10
+def g16WitNz : NonZero (F BN254) := 3
+def g16Proof : Proof :=
+  zkProve (Prod (F BN254) Bool)
+    (Prod (Prod (F BN254) (NonZero (F BN254))) (Prod Bool (Prod U32 U64)))
+    g16Rel
+    (mkStmt (Prod (F BN254) Bool) (pair g16PubF true))
+    (mkWitness
+      (Prod (Prod (F BN254) (NonZero (F BN254))) (Prod Bool (Prod U32 U64)))
+      (pair (pair 5 g16WitNz) (pair true (pair 10 0x100000001))))
+    refl

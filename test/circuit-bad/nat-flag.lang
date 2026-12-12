@@ -1,0 +1,5 @@
+-- S6b U9 refusal: Nat and Flag entry types are refused in circuit lowering (CIRCUIT_LOWER).
+def natFlagRel : Nat -> Flag -> Type 0 :=
+  fun (p : Nat) => fun (w : Flag) => Path Nat (flagIf w p 0) p
+def natFlagProof : Proof :=
+  zkProve Nat Flag natFlagRel (mkStmt Nat 7) (mkWitness Flag flagYes) refl

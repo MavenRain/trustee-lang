@@ -73,6 +73,42 @@ Results at S5 close:
 - `langc build --evm` does not emit `examples/retainer.lang` (SPEC O19). Its
   EVM column stays open.
 
+## S6 proof targets (2026-12-11)
+
+The TinyCC build supports two circuit targets. Both use the constraint
+IR in `src/cir.h` and the lowering in `src/circuit.c`. Each file pairs
+the constraints with witness values for each closed `zkProve` entry.
+
+| Command option | Field | JSON version 1 | Host checks |
+|---|---|---|---|
+| `--plonkish OUT` | BN254 Fr | `trustee-plonkish` | Gates, copies and lookups |
+| `--air OUT` | Goldilocks | `trustee-air` | Trace boundaries and transitions |
+
+`cir_check` tests the witness before the writer runs. The gate runs
+`build/sattool` on the JSON and uses `build/cirtool` to check that the
+compiler detects bad witnesses. A refused build leaves the output path
+unchanged. The gate also builds a contract and a proof from one source
+file. These checks do not require a prover. See `SPEC.md` section 7.2
+for the commands and file hashes.
+
+Set `ERRAND_LANGC` to the errand-lang compiler for the circuit gate.
+Keep `errgrep` on `PATH` for the database gate. It reads the name of the
+univalence example from the `uaAt9` row in `test/eval/expect.txt`.
+
+The S6b host gate passed with 0 failures.
+
+| S6b gate | Result |
+|---|---|
+| Front end | 50 examples, 0 failed. 20 parse, 250 check and 4 kit-only refusals. 296 evaluations. |
+| Database | 68 checks. Guest 40 accepted, 26 round trips. Kit 50 accepted, 29 round trips. 0 excluded names. |
+| Run and build | 8 runs, 10 run refusals, 8 of 8 assembler checks, 29 EVM scans, 4 builds, 21 lower refusals, 149 build checks. |
+| Execution | 31 dispatch checks, 131 EVM steps, 15 mock rows, 29 differential rows, 43 emit regressions. |
+| Arithmetic | 17,598 time checks, 3,990 U256 law checks, 55 field checks. Checker hash dependency tests passed. |
+| Run targets | 17 no-trap checks, 41 Wasm checks, 20 ES module scans, 42 ES module checks, 56 cross-target checks. |
+| Circuit tools | 8 synthetic rows, 8 unsatisfied rows, 2 JSON rows. 14 bad PLONKish files and 15 bad AIR files. |
+| Circuit builds | 16 refusals, 1 smoke test, 2 lowerings. Each target produced 6 example circuits with 6 valid witnesses. |
+| Circuit grid | 16 witnesses and 2 public-input witnesses per writer. 4 coexistence targets. 4 file hashes, 0 mismatches. 0 failures. |
+
 ## Open
 
 - A t8n or statetest run with a fixture (two transactions on one pre-state): not done. K4 did not need it: the `run --prestate` path is sufficient for the chain test and the differential test.

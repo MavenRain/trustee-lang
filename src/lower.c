@@ -1397,6 +1397,10 @@ int lower_build_target(Machine *m, BuildTarget target, TargetPart part, FILE *ou
       return wasm_build(&c, out, m->diag);
     case BUILD_ESM:
       return esm_build(&c, out, m->diag);
+    case BUILD_PLONKISH:
+    case BUILD_AIR:
+      /* The CLI sends the circuit targets to circuit_lower_program (S6b U6). */
+      break;
   }
   return diag_fail(m->diag, "USAGE", NULL, "unknown build target") + 2;
 }

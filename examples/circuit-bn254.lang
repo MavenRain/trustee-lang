@@ -1,0 +1,78 @@
+-- S6 U2 guest BN254 circuits (PLONKish): F arith, fInv NonZero hint, Bool, U32, U64, fEq.
+
+-- 1. Field arithmetic: fMul, fSub, fNeg, fAdd, fZero, fOne, literals (including 254-bit hex).
+def bnBigConst : F BN254 := 0x123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0
+def bnArithRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) =>
+    Path (F BN254)
+      (fAdd BN254
+        (fSub BN254 (fMul BN254 w w) (fNeg BN254 w))
+        (fAdd BN254 (fAdd BN254 (fZero BN254) (fOne BN254)) bnBigConst))
+      p
+def bnArithPub : F BN254 :=
+  fAdd BN254 31 bnBigConst
+def bnArithProof : Proof :=
+  zkProve (F BN254) (F BN254) bnArithRel
+    (mkStmt (F BN254) bnArithPub)
+    (mkWitness (F BN254) 5)
+    refl
+
+-- 2. NonZero field inverse hint: (w + 2) * inv(w) = p.
+def bnInvRel : F BN254 -> NonZero (F BN254) -> Type 0 :=
+  fun (p : F BN254) => fun (w : NonZero (F BN254)) =>
+    Path (F BN254) (fMul BN254 (fAdd BN254 (nonZeroValue w) 2) (fInv BN254 w)) p
+def bnInvPub : F BN254 := fMul BN254 9 (fInv BN254 7)
+def bnInvWit : NonZero (F BN254) := 7
+def bnInvProof : Proof :=
+  zkProve (F BN254) (NonZero (F BN254)) bnInvRel
+    (mkStmt (F BN254) bnInvPub)
+    (mkWitness (NonZero (F BN254)) bnInvWit)
+    refl
+
+-- 3. Bool witness (b*(b-1)=0), boolNot, boolAnd, boolOr, boolXor, boolEq, boolIf.
+def bnBoolRel : F BN254 -> Prod Bool Bool -> Type 0 :=
+  fun (p : F BN254) => fun (w : Prod Bool Bool) =>
+    Path (F BN254)
+      (boolIf
+        (boolEq
+          (boolXor (boolAnd (first w) (boolNot (second w))) (boolOr (first w) (second w)))
+          false)
+        11
+        22)
+      p
+def bnBoolProof : Proof :=
+  zkProve (F BN254) (Prod Bool Bool) bnBoolRel
+    (mkStmt (F BN254) 11)
+    (mkWitness (Prod Bool Bool) (pair true false))
+    refl
+
+-- 4. U32 bit-range check, u32ToU64, fFromU64.
+def bnU32Rel : F BN254 -> U32 -> Type 0 :=
+  fun (p : F BN254) => fun (w : U32) =>
+    Path (F BN254) (fAdd BN254 (fFromU64 BN254 (u32ToU64 w)) 5) p
+def bnU32Proof : Proof :=
+  zkProve (F BN254) U32 bnU32Rel
+    (mkStmt (F BN254) 3735928564)
+    (mkWitness U32 0xdeadbeef)
+    refl
+
+-- 5. U64 64-bit range check (single wire < r) and fFromU64 at 2^64 - 1.
+def bnU64Rel : F BN254 -> U64 -> Type 0 :=
+  fun (p : F BN254) => fun (w : U64) =>
+    Path (F BN254) (fMul BN254 (fFromU64 BN254 w) 2) p
+def bnU64Pub : F BN254 := fMul BN254 (fFromU64 BN254 0xffffffffffffffff) 2
+def bnU64Proof : Proof :=
+  zkProve (F BN254) U64 bnU64Rel
+    (mkStmt (F BN254) bnU64Pub)
+    (mkWitness U64 0xffffffffffffffff)
+    refl
+
+-- 6. Field equality (IsZero gadget) with negative witness w = -3, p = 9.
+def bnEqRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) =>
+    Path Bool (fEq BN254 (fMul BN254 w w) p) true
+def bnEqProof : Proof :=
+  zkProve (F BN254) (F BN254) bnEqRel
+    (mkStmt (F BN254) 9)
+    (mkWitness (F BN254) (fNeg BN254 3))
+    refl

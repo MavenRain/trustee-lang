@@ -1,0 +1,12 @@
+-- S6b U11 coexistence (Q-S6-4): one file holds a contract and a top-level Proof def.
+state State := makeState (count : Nat)
+def init : State := makeState 0
+def keep : Env -> State -> Option (Prod State (List Out)) :=
+  fun e s => some (pair s nil)
+def coexistRel : F BN254 -> F BN254 -> Type 0 :=
+  fun (p : F BN254) => fun (w : F BN254) => Path (F BN254) (fMul BN254 w w) p
+def coexistProof : Proof :=
+  zkProve (F BN254) (F BN254) coexistRel
+    (mkStmt (F BN254) 9)
+    (mkWitness (F BN254) 3)
+    refl

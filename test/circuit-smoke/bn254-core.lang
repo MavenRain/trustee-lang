@@ -1,0 +1,26 @@
+-- S6b U9 BN254 smoke fixture: F arithmetic, fInv/NonZero, Prod input, and Path equality.
+def bnArithRel : Prod (F BN254) (F BN254) -> Prod (F BN254) (F BN254) -> Type 0 :=
+  fun (p : Prod (F BN254) (F BN254)) => fun (w : Prod (F BN254) (F BN254)) =>
+    Path (Prod (F BN254) (F BN254))
+      (pair
+        (fAdd BN254 (fMul BN254 (first w) (second w)) (fNeg BN254 (fOne BN254)))
+        (fSub BN254 (fAdd BN254 (second w) (fZero BN254)) (fSub BN254 (first w) 2)))
+      p
+
+def bnArithProof : Proof :=
+  zkProve (Prod (F BN254) (F BN254)) (Prod (F BN254) (F BN254)) bnArithRel
+    (mkStmt (Prod (F BN254) (F BN254)) (pair 19 3))
+    (mkWitness (Prod (F BN254) (F BN254)) (pair 4 5))
+    refl
+
+def bnInvRel : F BN254 -> Prod (NonZero (F BN254)) (F BN254) -> Type 0 :=
+  fun (p : F BN254) => fun (w : Prod (NonZero (F BN254)) (F BN254)) =>
+    Path (F BN254)
+      (fMul BN254 (fAdd BN254 (nonZeroValue (first w)) (second w)) (fInv BN254 (first w)))
+      p
+
+def bnInvProof : Proof :=
+  zkProve (F BN254) (Prod (NonZero (F BN254)) (F BN254)) bnInvRel
+    (mkStmt (F BN254) 3)
+    (mkWitness (Prod (NonZero (F BN254)) (F BN254)) (pair 7 14))
+    refl

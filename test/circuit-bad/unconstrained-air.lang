@@ -1,0 +1,5 @@
+-- S6 U2 refusal: Goldilocks witness w is not constrained by the relation (CIRCUIT_UNCONSTRAINED).
+def glUnconRel : F Goldilocks -> F Goldilocks -> Type 0 :=
+  fun (p : F Goldilocks) => fun (w : F Goldilocks) => Path (F Goldilocks) p p
+def glUnconProof : Proof :=
+  zkProve (F Goldilocks) (F Goldilocks) glUnconRel (mkStmt (F Goldilocks) 42) (mkWitness (F Goldilocks) 21) refl

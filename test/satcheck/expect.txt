@@ -1,0 +1,13 @@
+good.json ok
+json-trailing.json SAT_JSON
+json-dupkey.json SAT_JSON
+json-deep.json SAT_JSON
+json-keys.json SAT_JSON
+ir-noncanon.json SAT_IR
+ir-ge-r.json SAT_IR
+ir-keys.json SAT_IR
+ir-k.json SAT_IR
+ir-table-advice.json SAT_IR
+gate-arith.json SAT_GATE
+lookup-bad.json SAT_LOOKUP
+copy-bad.json SAT_COPY

@@ -1,0 +1,5 @@
+-- S6b U9 refusal: U256 entry type is refused in circuit lowering (CIRCUIT_LOWER).
+def u256Rel : U256 -> U256 -> Type 0 :=
+  fun (p : U256) => fun (w : U256) => Path U256 w p
+def u256Proof : Proof :=
+  zkProve U256 U256 u256Rel (mkStmt U256 0x2au) (mkWitness U256 0x2au) refl

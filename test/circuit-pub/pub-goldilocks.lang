@@ -1,0 +1,47 @@
+-- S6 review fix: Goldilocks AIR circuits with more public scalars than the base trace has rows.
+-- The base AIR trace has 4 rows (no ranged wire) or 32 rows (a ranged wire). The INSTANCE
+-- column has one cell for each row, so the trace must grow to hold the public scalars.
+
+def P2 : Type 0 := Prod (F Goldilocks) (F Goldilocks)
+def P4 : Type 0 := Prod P2 P2
+def P8 : Type 0 := Prod P4 P4
+def P16 : Type 0 := Prod P8 P8
+def P32 : Type 0 := Prod P16 P16
+def P5 : Type 0 := Prod P4 (F Goldilocks)
+def P33 : Type 0 := Prod P32 (F Goldilocks)
+
+def d2 : F Goldilocks -> F Goldilocks -> P2 :=
+  fun (x : F Goldilocks) => fun (y : F Goldilocks) => pair x y
+def d4 : F Goldilocks -> F Goldilocks -> P4 :=
+  fun (x : F Goldilocks) => fun (y : F Goldilocks) => pair (d2 x y) (d2 y x)
+def d8 : F Goldilocks -> F Goldilocks -> P8 :=
+  fun (x : F Goldilocks) => fun (y : F Goldilocks) => pair (d4 x y) (d4 y x)
+def d16 : F Goldilocks -> F Goldilocks -> P16 :=
+  fun (x : F Goldilocks) => fun (y : F Goldilocks) => pair (d8 x y) (d8 y x)
+def d32 : F Goldilocks -> F Goldilocks -> P32 :=
+  fun (x : F Goldilocks) => fun (y : F Goldilocks) => pair (d16 x y) (d16 y x)
+
+-- 1. 5 public scalars, no ranged wire: the trace grows from 4 rows to 8 (k = 3).
+def pub5Rel : P5 -> F Goldilocks -> Type 0 :=
+  fun (p : P5) => fun (w : F Goldilocks) =>
+    Path P5 (pair (d4 w (fAdd Goldilocks w 1)) (fMul Goldilocks w w)) p
+def pub5Proof : Proof :=
+  zkProve P5 (F Goldilocks) pub5Rel
+    (mkStmt P5 (pair (d4 3 4) 9))
+    (mkWitness (F Goldilocks) 3)
+    refl
+
+-- 2. 33 public scalars and 2 ranged wires: the trace grows from 32 rows to 64 (k = 6).
+-- The first U32 is 0 (the cell after its bit gadget is -0), the second is not 0.
+def pub33Rel : P33 -> Prod U32 U32 -> Type 0 :=
+  fun (p : P33) => fun (w : Prod U32 U32) =>
+    Path P33
+      (pair
+        (d32 (fFromU64 Goldilocks (u32ToU64 (first w))) (fFromU64 Goldilocks (u32ToU64 (second w))))
+        (fFromU64 Goldilocks (u32ToU64 (second w))))
+      p
+def pub33Proof : Proof :=
+  zkProve P33 (Prod U32 U32) pub33Rel
+    (mkStmt P33 (pair (d32 0 0xdeadbeef) 0xdeadbeef))
+    (mkWitness (Prod U32 U32) (pair 0 0xdeadbeef))
+    refl

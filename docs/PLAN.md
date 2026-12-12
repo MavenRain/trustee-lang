@@ -46,7 +46,7 @@ says "reading" is the working reading: no S1 ruling changed it.
     available on demand. Agents query the database for callers, types,
     dependents and existing definitions with a matching signature.
   - R3e (database engine). The SQLite amalgamation in C, built by TinyCC
-    (port of `notary-lang` S3 plus the `errand-lang` queries). Turso reads
+    (port of upstream S3 plus the `errand-lang` queries). Turso reads
     the SQLite file format; the Turso engine is Rust, so a TinyCC host
     cannot build it.
 - R4 (base types and operations). Admit only what is necessary to implement
@@ -74,7 +74,7 @@ says "reading" is the working reading: no S1 ruling changed it.
      replaces the "no aggregation" regime).
   2. No amendment and no dispute rewrites recognized revenue; an amendment
      changes the future rate only.
-  3. The genetic algorithm is deterministic and bounded (port `notary-lang`
+  3. The genetic algorithm is deterministic and bounded (port upstream
      S9 `Q-S9-3`).
   4. Proof statement: public inputs are model commitment, prior policy or
      root hash, seed and new hash; it asserts that the winner is the output
@@ -128,15 +128,15 @@ The USER answered `Q-S1-1` to `Q-S1-11` and the follow-up `Q-S1-12` on
   server and the specs. Each outward step and the public flip waits for an
   explicit USER action or go-ahead. The account-wide
   `MavenRain/.github/FUNDING.yml` stays active.
-- S1-7 (`Q-S1-7`, R2). "Port notary-lang S2 kernel (Recommended)".
+- S1-7 (`Q-S1-7`, R2). Port the upstream S2 kernel.
 - S1-8 (`Q-S1-8`, R3). "Poseidon2 over BN254 Fr (Recommended)". 32-byte BE,
-  version element 1, as in `notary-lang` S3.
+  version element 1, as in upstream S3.
 - S1-9 (`Q-S1-9`, R1). "Static obligations (Recommended)". One canonical
   form per operation with static no-overflow and nonzero-divisor obligations
   (`AddFits`, `MulFits`, nonzero `den`). The checker discharges them or the
   program proves them. There is no runtime check and no runtime refusal.
 - S1-10 (`Q-S1-10`, T2). "RV64IM ELF64, SP1 v6.3.1 (Recommended)". Static
-  RV64IM ELF64 with 6 pinned syscalls (port of `notary-lang` S8).
+  RV64IM ELF64 with 6 pinned syscalls (port of upstream S8).
 - S1-11 (`Q-S1-11`). "S0 to S13 as planned (Recommended)".
 - S1-12 (`Q-S1-12`, T2, follow-up to S1-4). The USER picked no label and
   gave this text: "Please find and choose a post-quantum eligible proof
@@ -178,7 +178,7 @@ The USER answered `Q-S1-1` to `Q-S1-11` and the follow-up `Q-S1-12` on
 
 ## 2. The reading of R1 on the tcc-evm-contract kit
 
-Port the `notary-lang` / `bylaw-lang` reading: total functions, structural
+Port the upstream / `bylaw-lang` reading: total functions, structural
 recursion, total arithmetic, total indexing, and partial results as `Option`
 or `Sum` values (reading).
 
@@ -189,7 +189,7 @@ no `Panic` and no unbounded loop. `Out` (`pay`/`pull`) effects lower to
 `TOKEN_CALL` (`Refusal(4)`), rolling back state writes. Each entry has a static gas bound that `langc` prints in
 the ABI JSON. Running out of gas is a host limit, in the same class as
 memory exhaustion (like `EVAL_FUEL` and `EVAL_DEPTH` in `langc eval`, ruled
-host limits in `notary-lang` S2 `Q-S2-3`). The EVM encoding of the refusal
+host limits in upstream S2 `Q-S2-3`). The EVM encoding of the refusal
 arm is a `REVERT` that carries the typed refusal code and leaves state
 unchanged, permitted only at the entry boundary (S1-1).
 
@@ -233,21 +233,21 @@ R1 also applies to each target and each base type (reading):
 | # | Runtime error class | Removal |
 |---|---|---|
 | E-1 | EVM trap (`INVALID`, `Panic`, `Trap()` `0xae96083a`, failed ERC-20 call, trapping view, stored-list fold trap) | Total arithmetic and indexing (`Q-S1-9`), `Out` `pay`/`pull` mapped to boundary refusal `TOKEN_CALL` (`Refusal(4)`), typed refusal encoding per `Q-S1-1`, EVM opcode scan gate, static gas bound in ABI JSON. |
-| E-2 | Wasm trap (`unreachable`, overflow, div-by-0, out-of-bounds memory or table) | No-trap Wasm writer (port `notary-lang` S2/S5) checked by `build/notraptool` opcode scan. |
-| E-3 | Thrown exception in the JS ES module | `BigInt` words, no `throw`, total decode; static scan for `throw` and unguarded `JSON.parse` (`build/esmtool`, port `notary-lang` S5). |
-| E-4 | Database I/O failure (disk full, busy lock, corrupt file) | Each database call returns a `Sum` (`Ok`, `Busy`, `Full`, `Corrupt`). Exhaustive match required (`notary-lang` S3). |
-| E-5 | Unsatisfiable circuit for a well-typed input (PLONKish/AIR or zkml Circuit IR) | Witness generation is total. In-process `cir_check` and `build/sattool` verify every constraint before emit (port `notary-lang` S6). |
-| E-6 | Trap in the RISC-V zkVM guest | Lowered from the same no-trap IR. `build/rvtool` checks the instruction allowlist and pinned `ecall` codes (port `notary-lang` S8). |
-| E-7 | Out of memory in the LLM governor or genetic algorithm | Static model size (`<= 3,000,000,000` B), `max_tok`, `pop` and `gens` bounds; closed-form peak memory check (`<= 4,000,000,000` B, `GOV_MODEL_SIZE`, `GOV_MEM`, `GOV_LIMIT`, port `notary-lang` S9). |
+| E-2 | Wasm trap (`unreachable`, overflow, div-by-0, out-of-bounds memory or table) | No-trap Wasm writer (port upstream S2/S5) checked by `build/notraptool` opcode scan. |
+| E-3 | Thrown exception in the JS ES module | `BigInt` words, no `throw`, total decode; static scan for `throw` and unguarded `JSON.parse` (`build/esmtool`, port upstream S5). |
+| E-4 | Database I/O failure (disk full, busy lock, corrupt file) | Each database call returns a `Sum` (`Ok`, `Busy`, `Full`, `Corrupt`). Exhaustive match required (upstream S3). |
+| E-5 | Unsatisfiable circuit for a well-typed input (PLONKish/AIR or zkml Circuit IR) | Witness generation is total. For S6b, `cir_check` checks the witness before output. The gate runs `build/sattool` on the JSON. |
+| E-6 | Trap in the RISC-V zkVM guest | Lowered from the same no-trap IR. `build/rvtool` checks the instruction allowlist and pinned `ecall` codes (port upstream S8). |
+| E-7 | Out of memory in the LLM governor or genetic algorithm | Static model size (`<= 3,000,000,000` B), `max_tok`, `pop` and `gens` bounds; closed-form peak memory check (`<= 4,000,000,000` B, `GOV_MODEL_SIZE`, `GOV_MEM`, `GOV_LIMIT`, port upstream S9). |
 | E-8 | Divergence (non-terminating loop or recursion) | Structural recursion only, bounded stored-list folds and fixed static generation count (`gens <= 64`). |
 
 ## 3. The codebase database (R3)
 
-Reading (S1-8 rules the hash function). Ports `notary-lang` S3 (`src/db/`, SQLite amalgamation
+Reading (S1-8 rules the hash function). Ports upstream S3 (`src/db/`, SQLite amalgamation
 `3.54.1` in `vendor/sqlite/`, built by TinyCC with
 `-DSQLITE_DISABLE_INTRINSIC`) and adds a checker version key. Ruling
 `Q-S3-1`: all of `src/db/`, `test/dbtool.c` and `test/db/*.lang` start from
-`notary-lang` `215253e`; `errand-lang` `bf41526` is a read-only reference for
+upstream `215253e`; `errand-lang` `bf41526` is a read-only reference for
 the test rows of `callers`, `type` and `find-by-signature`. One portable SQLite file (`trustee.db`, `--db PATH`),
 `PRAGMA user_version = 1`, `PRAGMA foreign_keys = ON` verified on every open,
 1000 ms busy timeout (`Busy` fault).
@@ -302,10 +302,10 @@ the test rows of `callers`, `type` and `find-by-signature`. One portable SQLite 
 
 ## 4. The type formers (R2)
 
-Port the `errand-lang` / `notary-lang` / `restrict-lang` reading: only cell
+Port the `errand-lang` / upstream / `restrict-lang` reading: only cell
 monads and their duals, as Cubical Type Theory computes them (reading).
 
-- Finitary cell monads (row CM, `notary-lang` `Q-S1-3`): a `family` with a
+- Finitary cell monads (row CM, upstream `Q-S1-3`): a `family` with a
   type parameter puts that parameter as the single field of one generator,
   and each other field is closed base data, the family at its own
   parameters, or a path in it; else `REFUSE_CELL`. Signatures are finitary.
@@ -314,10 +314,10 @@ monads and their duals, as Cubical Type Theory computes them (reading).
 - Codata (cocells, final coalgebras): the earned behavior `Time -> Amount`,
   and the contract as a state machine seen through its entries and views.
   Guarded observation ensures each step terminates (E-8).
-- Paths: Cubical TT paths (`Path`, `PathP`, `I`, `transp`, `hcomp`, `Glue`)
+- Paths: Cubical TT paths (`Path`, `PathP`, `I`, `transp`, `hcomp` and univalence)
   express domain laws (instrument equivalence, period additivity, causality,
   custody).
-- Kernel source (S1-7): port the `notary-lang` S2 Cubical TT kernel of today
+- Kernel source (S1-7): port the upstream S2 Cubical TT kernel of today
   (ported from `rampart-lang` `b935f1a`).
 - ZK guest surface (S6a, `Q-S6-1`, `Q-S6-3`): `Bool`, `U32`, `U64`,
   `FieldId` (`BN254`, `Goldilocks`), `F p`, `Stmt`, `Witness` and `Proof` are
@@ -337,7 +337,7 @@ Reading. `SPEC.md` holds the full signature. Source: `retainer-lang` `SPEC.md` s
 | Engagement and Book | `Engagement` (`engClient`, `engFirm`, `engToken`, `engArbiter`, `engScopeHash`, `engWindow`, `engCountersignedAt`, `engCancelledAt`; no `policy` field, `Q-S4-7`), `Book` (`mkBook`: `bookFunded`, `bookWithdrawn`, `bookHistory`, `bookCursor`) | Derived `earnedAt`, `recognized = min(funded, earnedAt)`, `unearned = funded - recognized`, `withdrawable = recognized - withdrawn`; entries `open`, `countersign`, `fund`, `settle` (one meaning across `push`, `pullI` and `stream`), `cancel`, `arbitrate` (`dispute`), `close`, `amendPolicy` (`amend`) |
 | Domain laws | Cubical paths over `Engagement`, `Book`, `Policy` | Instrument equivalence (`[[push]] = [[pullI]] = [[stream]]`), period additivity (`earnedAt(t2) = earnedAt(t1) + earnedSpan(t1, t2)`), custody (`withdrawn <= earnedAt`, `withdrawn <= funded`, `balance = unearned`, `disputeFirm`/`disputeClient` act on `unearned` residual only), causality (`amend` at `t*` acts on `(t*, end]` only; `REFUSE_HISTORY_WRITE`) |
 | EVM carriers | `Addr`, `U256`, `Bytes32`, `Event`, `Refusal` | `Out` (`pay`/`pull`) lowered to ERC-20 `transfer`/`transferFrom` (`IR_STMT_CALL`, checks-effects-interactions; accepts `true` or empty return data with `EXTCODESIZE > 0`, else boundary refusal `TOKEN_CALL` code 4), events (`UnearnedRevenue`), storage slots, `TIMESTAMP`, `CALLER` |
-| Governance (R5) | `Model`, `Prompt`, `Genome`, `Population`, `Fitness`, `Seed`, `GovProof`, `GovRefusal` | `mkModel`, `mkPrompt`, `mkGenome`, `seedFromRoot`, `infer`, `score`, `govSelect`, `govCrossover`, `govMutate`, `govEvolve`, `govProve`, `govVerify`, `govAmend` (port `notary-lang` S9) |
+| Governance (R5) | `Model`, `Prompt`, `Genome`, `Population`, `Fitness`, `Seed`, `GovProof`, `GovRefusal` | `mkModel`, `mkPrompt`, `mkGenome`, `seedFromRoot`, `infer`, `score`, `govSelect`, `govCrossover`, `govMutate`, `govEvolve`, `govProve`, `govVerify`, `govAmend` (port upstream S9) |
 | ZK guest surface (S6a) | `Bool`, `U32`, `U64`, `U32AddFits`, `U32MulFits`, `U64AddFits`, `FieldId` (`BN254`, `Goldilocks`), `F p`, `NonZero` on `U32`, `U64` and `F p`, `Stmt`, `Witness`, `Proof` | `boolIf`, `boolNot`, `boolAnd`, `boolOr`, `boolXor`, `boolEq`; `u32Add`, `u32Mul`, `u32Eq`, `u32ToU64`, `u64Add`, `u64Eq` with static `fits` proofs; `fZero`, `fOne`, `fAdd`, `fSub`, `fMul`, `fNeg`, `fInv`, `fEq`, `fFromU64`; `mkStmt`, `stmtPub`, `mkWitness`, `witnessVal`, `zkProve`. `0x` hex literals of 1 to 64 digits take the expected type (`SPEC.md` section 5). 132 `Op` codes in total. |
 
 Explicitly NOT admitted (removed from `retainer-lang` because R5 replaces
@@ -348,16 +348,16 @@ member creation parameters, `Ballots` storage array and `cast(d)`.
 
 ## 6. Governance (R5)
 
-Ports `notary-lang` S9 (built and verified in `notary-lang` `docs/PLAN.md`
+Ports upstream S9 (built and verified in upstream `docs/PLAN.md`
 and `docs/STATUS.md`, `Q-S9-1` to `Q-S9-4`):
 
-- **3 GB limit and memory bound** (carried from `notary-lang` `Q-S1-11` and
+- **3 GB limit and memory bound** (carried from upstream `Q-S1-11` and
   `Q-S9-2`, confirmed in `Q-S1-5`): decimal `3,000,000,000` bytes
   (`GOV_MODEL_BYTES_MAX`), paired with static closed-form peak memory cap
   `GOV_PEAK_MEM_MAX = 4,000,000,000` bytes (`peak = model + 1,048,576 +
   (4097 + max_tok) * 229,376 + pop * 16,384 + 1,048,576`), single-copy
   streaming load and disjoint arena lifetimes.
-- **Model format and TinyCC scorer runtime** (carried from `notary-lang`
+- **Model format and TinyCC scorer runtime** (carried from upstream
   S9, `Q-S1-5`): TinyCC cannot build C++, so `llama.cpp` is out. Both
   formats run in pure integer C99 (zero C++, zero `float`/`double`/libm,
   zero `__int128`) compiled by TinyCC:
@@ -368,7 +368,7 @@ and `docs/STATUS.md`, `Q-S9-1` to `Q-S9-4`):
   - Scorer `SCORER` v1 (`"NSCR"` 16-byte header, 2-layer integer ReLU MLP
     over `D_in` bag-of-bytes features, `D_in` 1..64, `H` 1..64, `<= 4306`
     bytes).
-- **Genetic algorithm and refusal codes** (port `notary-lang` S9 `Q-S9-3`,
+- **Genetic algorithm and refusal codes** (port upstream S9 `Q-S9-3`,
   `Q-S9-4`): structured `Genome` (`Bytes <= 4096` + target name `<= 255` B),
   static `pop` (1..32) and `gens` (1..64), `Seed` from prior policy or root
   hash via SHA-256 counter DRBG, LLM-guided `govMutate` and `govCrossover`,
@@ -379,7 +379,7 @@ and `docs/STATUS.md`, `Q-S9-1` to `Q-S9-4`):
   mechanism: a candidate database transaction (R3) that repoints a name,
   where a policy amendment is the case where the name is the contract
   policy.
-- **Proof of inference and prover** (S1-3, S1-4, S1-12): `notary-lang` S6
+- **Proof of inference and prover** (S1-3, S1-4, S1-12): upstream S6
   and S9 perform satisfaction checking only (`cir_check`, `build/sattool`,
   `build/govtool`), not cryptographic proof generation. `trustee-lang`
   generates and verifies a proof:
@@ -401,20 +401,28 @@ and `docs/STATUS.md`, `Q-S9-1` to `Q-S9-4`):
 
 ## 7. Targets (T1, T2)
 
-One target flag per `langc build PROG <TARGET> OUT` call in the
-`notary-lang` CLI style. No `--native` and no `--c99` (not picked in
-`DESIGN.md` section 5, Q1); `langc eval` is the reference evaluator of the
-differential gate. Governance commands follow `notary-lang` S9: `langc
---model PATH --scorer PATH build PROG --gov OUT` and `langc [--db PATH]
---model PATH --scorer PATH amend PROG`.
+Use one target flag per build.
+
+    langc [--kit] build PROG [--evm OUT | --wasm OUT | --esm OUT | --plonkish OUT | --air OUT | -o OUT] [--runtime]
+
+No `--native` and no `--c99` (not picked in `DESIGN.md` section 5, Q1);
+`langc eval` is the reference evaluator of the differential gate.
+The circuit targets lower closed `Proof` definitions in `src/circuit.c`.
+The run targets can use the contract in the same file. See `SPEC.md`
+section 7.2 for the circuit formats, refusal codes and byte checks.
+After `grid4`, `make check` uses `ERRAND_LANGC` to run the separate
+`test/errand/circuit.lang` gate (`Q-S6-7`, `Q-S6-12`).
+Governance commands follow S9: `langc --model
+PATH --scorer PATH build PROG --gov OUT` and `langc [--db PATH] --model PATH
+--scorer PATH amend PROG`.
 
 | Target | Class | CLI flag | Form | Gate row |
 |---|---|---|---|---|
 | EVM bytecode | Run (T1) | `--evm OUT` | Contract init + runtime bytecode and ABI JSON with static gas bounds (kit evolved, trap-free) | Opcode scan (no `INVALID`, no `Trap()`); differential grid vs `langc eval` (geth `evm`), 0 mismatches |
-| Wasm module | Run (T1) | `--wasm OUT` | No-trap Wasm writer (port `notary-lang` S2/S5) | `build/notraptool` opcode scan; differential grid vs `langc eval`, 0 mismatches |
-| JS ES module | Run (T1) | `--esm OUT` | `BigInt` words, no `throw` (port `notary-lang` S5) | `build/esmtool` scan; Node agrees with `langc eval`, 0 mismatches |
-| PLONKish, AIR | Proof (T2) | `--plonkish OUT`, `--air OUT` | Single constraint IR, two JSON printers (BN254 Fr and Goldilocks; port `notary-lang` S6) | `cir_check` and `build/sattool` verify every grid witness |
-| RISC-V zkVM ELF | Proof (T2) | `--riscv OUT` | Static RV64IM ELF64 for SP1 ABI (`Q-S1-10`; port `notary-lang` S8) | `build/rvtool --check` and `--run` agree with `langc eval`, 0 mismatches |
+| Wasm module | Run (T1) | `--wasm OUT` | No-trap Wasm writer (port upstream S2/S5) | `build/notraptool` opcode scan; differential grid vs `langc eval`, 0 mismatches |
+| JS ES module | Run (T1) | `--esm OUT` | `BigInt` words, no `throw` (port upstream S5) | `build/esmtool` scan; Node agrees with `langc eval`, 0 mismatches |
+| PLONKish, AIR | Proof (T2) | `--plonkish OUT`, `--air OUT` | `trustee-plonkish` on BN254 Fr and `trustee-air` on Goldilocks, both JSON version 1 | `cir_check` and `build/sattool` verify every grid witness |
+| RISC-V zkVM ELF | Proof (T2) | `--riscv OUT` | Static RV64IM ELF64 for SP1 ABI (`Q-S1-10`; port upstream S8) | `build/rvtool --check` and `--run` agree with `langc eval`, 0 mismatches |
 | zkml Circuit IR | Proof (T2) | `--zkml OUT` | Model forward pass (`SCORER` v1 `score` and, by the reading of S1-3, `NMOD` v1 `infer`) in `zkml-lang` Circuit IR word stream (LLZK/Halo2/Plonky3 printers; port `zkml-lang`) | Emitted IR for the small fixture model validates and matches the integer `SCORER` v1 and `NMOD` v1 eval |
 | EVM verifier bytecode | Proof (T2) | `--verifier OUT` | On-chain verifier of the in-repo STARK (FRI over BN254 Fr, Keccak-256 Merkle; `KECCAK256`, `MULMOD`, `ADDMOD`; no pairing precompile), gating `amend` (S1-3, S1-4, S1-12) | Valid full inference proof accepts `amend`; mutated proof or input, or a proof without the inference part, refuses with policy unchanged |
 
@@ -449,15 +457,15 @@ go-ahead (`Q-S1-6`).
 | Slice | Deliverable and port source | Gate row |
 |---|---|---|
 | S0 | Seed from `lang-template` `5265a2a` (`tcc-evm-contract`), `DESIGN.md`, `docs/PLAN.md`, draft `README.md` and `AGENTS.md`, private remote, sponsor flag | `make check` exit 0 on seed kit |
-| S1 | `Q-S1` rulings; fill `SPEC.md` and `probe/CAPABILITY.md`; SQLite amalgamation probe with TinyCC (port `notary-lang` S1 `2f8bab8`) | Probe builds under TinyCC and opens `trustee.db`; `make check` exit 0 |
-| S2 | Cubical TT kernel port (`notary-lang` S2 / `rampart-lang` `b935f1a`) + R1 checker (`REFUSE_TRAP`, `REFUSE_CELL`, core/eval trap removal in `u256`, `core.h`, `eval.c`, `check.c`) | Old trap tests refuse or return typed results; path laws pass |
-| S3 | Codebase database (port `notary-lang` `215253e` `src/db/`, `test/dbtool.c` and `test/db/*.lang` (`Q-S3-1`); `errand-lang` `bf41526` is a read-only reference for the `callers`, `type` and `find-by-signature` test rows; `checker_hash` on `checks`; `unfolds` table) | `export` then `add` gives identical hashes; O(1) rename; same-type rehash without re-check; type change blocks commit; `checker_hash` invalidation tested |
+| S1 | `Q-S1` rulings; fill `SPEC.md` and `probe/CAPABILITY.md`; SQLite amalgamation probe with TinyCC (port upstream S1 `2f8bab8`) | Probe builds under TinyCC and opens `trustee.db`; `make check` exit 0 |
+| S2 | Cubical TT kernel port (upstream S2 / `rampart-lang` `b935f1a`) + R1 checker (`REFUSE_TRAP`, `REFUSE_CELL`, core/eval trap removal in `u256`, `core.h`, `eval.c`, `check.c`) | Old trap tests refuse or return typed results; path laws pass |
+| S3 | Codebase database (port upstream `215253e` `src/db/`, `test/dbtool.c` and `test/db/*.lang` (`Q-S3-1`); `errand-lang` `bf41526` is a read-only reference for the `callers`, `type` and `find-by-signature` test rows; `checker_hash` on `checks`; `unfolds` table) | `export` then `add` gives identical hashes; O(1) rename; same-type rehash without re-check; type change blocks commit; `checker_hash` invalidation tested |
 | S4 | Base signature from `retainer-lang` `SPEC.md` (no ballot/Kan primitives) with trap-free EVM lowering and entries (`ir.h`, `lower.c`, `evm.h`, `evm.c` trap paths replaced; `Sum Refusal` entry returns and `TOKEN_CALL` boundary refusal for `Out` calls; static gas bounds) | Instrument equivalence, period additivity, custody and `REFUSE_HISTORY_WRITE` pass; zero `INVALID` and zero `Trap()` `0xae96083a` |
-| S5 | Run targets (T1): EVM bytecode (`--evm`), Wasm module (`--wasm`, port `notary-lang` S2/S5 + `build/notraptool`), JS ES module (`--esm`, port `notary-lang` S5 + `build/esmtool`) + differential gate | Opcode and no-`throw` scans pass; 4-way grid (`eval`, EVM, Wasm, ESM) has 0 mismatches |
-| S6a | ZK guest surface and field module (`Q-S6-1`, `Q-S6-10`; port the `notary-lang` `85f7d1c` front end): `src/base/field.c` (BN254 Fr, Goldilocks, `build/fieldtool`), `0x` hex literals, `Bool`, `U32`, `U64`, `FieldId`, `F`, `NonZero`, the field operations, `Stmt`, `Witness`, `Proof`, `zkProve`. Done 2026-12-11 | `make check` exit 0 with 48 examples, 20 parse refusals, 250 check refusals, 296 evals, `fieldtool: 55 checked` and `grid4: 56 checked`; 6 of 6 mutants killed; the `--evm`, `--wasm` and `--esm` outputs of the 47 S5 examples do not change |
-| S6b | PLONKish and AIR circuits (`--plonkish`, `--air`, port `notary-lang` S6 constraint IR + `cir_check` + `build/sattool` + `build/cirtool`). Planned, next | Every grid witness satisfies every constraint under `cir_check` and `build/sattool` |
-| S7 | RISC-V zkVM ELF (`--riscv`, port `notary-lang` S8 RV64IM ELF64 + `build/rvtool` + `build/rvchecktool`) | `build/rvtool --check` and `--run` agree with `langc eval`, 0 mismatches |
-| S8 | Autonomous governor, GA and `GovProof` (port `notary-lang` S9: `NMOD` v1, `SCORER` v1, SHA-256 DRBG, 7 `GOV_*` codes, `build/govtool`, `build/govchecktool`) | Seeded GA repeats bit for bit; bad amendment refuses; `GovProof` passes `sattool` and `govtool` |
+| S5 | Run targets (T1): EVM bytecode (`--evm`), Wasm module (`--wasm`, port upstream S2/S5 + `build/notraptool`), JS ES module (`--esm`, port upstream S5 + `build/esmtool`) + differential gate | Opcode and no-`throw` scans pass; 4-way grid (`eval`, EVM, Wasm, ESM) has 0 mismatches |
+| S6a | ZK guest surface and field module (`Q-S6-1`, `Q-S6-10`; port the upstream `85f7d1c` front end): `src/base/field.c` (BN254 Fr, Goldilocks, `build/fieldtool`), `0x` hex literals, `Bool`, `U32`, `U64`, `FieldId`, `F`, `NonZero`, the field operations, `Stmt`, `Witness`, `Proof`, `zkProve`. Done 2026-12-11 | `make check` exit 0 with 48 examples, 20 parse refusals, 250 check refusals, 296 evals, `fieldtool: 55 checked` and `grid4: 56 checked`; 6 of 6 mutants killed; the `--evm`, `--wasm` and `--esm` outputs of the 47 S5 examples do not change |
+| S6b | Done. PLONKish and AIR circuits (`--plonkish`, `--air`) | 16 grid cases and 2 public-input cases per writer, 4 coexistence targets, 4 file hashes, 0 failures. Full counts below. |
+| S7 | RISC-V zkVM ELF (`--riscv`, port upstream S8 RV64IM ELF64 + `build/rvtool` + `build/rvchecktool`) | `build/rvtool --check` and `--run` agree with `langc eval`, 0 mismatches |
+| S8 | Autonomous governor, GA and `GovProof` (port upstream S9: `NMOD` v1, `SCORER` v1, SHA-256 DRBG, 7 `GOV_*` codes, `build/govtool`, `build/govchecktool`) | Seeded GA repeats bit for bit; bad amendment refuses; `GovProof` passes `sattool` and `govtool` |
 | S9 | zkml Circuit IR target (`--zkml`, port `zkml-lang` Circuit IR word stream and printers) for the model forward pass (`SCORER` v1 `score` and `NMOD` v1 `infer`, S1-3) | Small fixture model Circuit IR validates and matches integer `SCORER` v1 and `NMOD` v1 eval |
 | S10 | In-repo STARK prover in C built by TinyCC (S1-4, S1-12: FRI over BN254 Fr, Keccak-256 Merkle, no setup), EVM verifier bytecode (`--verifier`) and the `amend` contract entry, closed without a full inference proof (S1-3). S10 can split into S10a (prover and native verifier) and S10b (verifier bytecode and `amend`) | Full inference proof of the fixture model run verifies natively and on chain and updates policy history; invalid proof or input, or a proof without the inference part, refuses with policy unchanged; prover peak RSS below 4 GB; proof size and verifier gas recorded |
 | S11 | Agent surface: `langc fmt`, `langc check --json`, `langc mcp` (TinyCC), `SKILL.md` (3 to 5 graded examples), final `AGENTS.md` and `README.md`, `docs/TOKENS.md` | `fmt` fixed point; MCP queries answer; token table reproducible |
@@ -465,7 +473,7 @@ go-ahead (`Q-S1-6`).
 | S13 | Close: final `docs/STATUS.md`, `docs/VALIDATION.md`, full cross-target gate, hand-off for USER public flip | Full `make check` exit 0 across all targets |
 
 Status 2026-12-08: S0, S1 and S2 are done. S2 used `mandate-lang` `9a1fc6c`
-as the front-end base and added the `notary-lang` `1bcab14` trap-removal and
+as the front-end base and added the upstream `1bcab14` trap-removal and
 S1-9 layer (`Q-S2-4`, `Q-S2-5`). S2 gate: `make check` exit 0 (191 check
 refusals, 171 evals, 75 EVM chain steps, 32 emit execution regressions) and
 33 of 33 mutants killed.
@@ -512,13 +520,30 @@ open (`Q-S4-U12-3`, SPEC O19). The 4 other open items of the S4 status
 continue after S5 with no change. Next: S6.
 
 Status 2026-12-11: S6a is done (units U1 to U4). The rulings are `Q-S6-1`,
-`Q-S6-2`, `Q-S6-3` and `Q-S6-10` (`SPEC.md` O20): S6 ports the `notary-lang`
+`Q-S6-2`, `Q-S6-3` and `Q-S6-10` (`SPEC.md` O20): S6 ports the upstream
 `zkProve` guest surface, and S6 has two closes (S6a surface, S6b circuits).
 S6a gate: `make check` exit 0 with 48 examples, 20 parse refusals, 250 check
 refusals, 4 kit-only refusals, 296 evals, `db: 68 checks`, `fieldtool: 55
 checked` and `grid4: 56 checked` with 0 failures. The other S4 and S5 counts
 do not change. The U4 replay of the U2 and U3 mutant scripts killed 6 of 6
-mutants. Next: S6b.
+mutants.
+
+S6b is done (2026-12-11, U5 to U12). The full gate passed. The S6a
+checker hash and the S5 run target bytes did not change.
+
+| S6b gate | Result |
+|---|---|
+| Front end | 50 examples, 0 failed. 20 parse, 250 check and 4 kit-only refusals. 296 evaluations. |
+| Database | 68 checks. Guest 40 accepted, 26 round trips. Kit 50 accepted, 29 round trips. 0 excluded names. |
+| Run and build | 8 runs, 10 run refusals, 8 of 8 assembler checks, 29 EVM scans, 4 builds, 21 lower refusals, 149 build checks. |
+| Execution | 31 dispatch checks, 131 EVM steps, 15 mock rows, 29 differential rows, 43 emit regressions. |
+| Arithmetic | 17,598 time checks, 3,990 U256 law checks, 55 field checks. Checker hash dependency tests passed. |
+| Run targets | 17 no-trap checks, 41 Wasm checks, 20 ES module scans, 42 ES module checks, 56 cross-target checks. |
+| Circuit tools | 8 synthetic rows, 8 unsatisfied rows, 2 JSON rows. 14 bad PLONKish files and 15 bad AIR files. |
+| Circuit builds | 16 refusals, 1 smoke test, 2 lowerings. Each target produced 6 example circuits with 6 valid witnesses. |
+| Circuit grid | 16 witnesses and 2 public-input witnesses per writer. 4 coexistence targets. 4 file hashes, 0 mismatches. 0 failures. |
+
+Next: S7 (RISC-V zkVM ELF).
 
 ## 10. Open questions for S1
 
@@ -565,7 +590,7 @@ is the text of S0.
   a pinned external prover; `langc` writes the verifier bytecode with the
   verifying key. (b) PLONK with KZG. (c) A prover in C in this repo.
 - Q-S1-5 (R5, R6, FOR USER ATTENTION). Model runtime and 3 GB unit on a
-  TinyCC host (carrying the `notary-lang` S9 answer). (a) Pure integer C99
+  TinyCC host (carrying the upstream S9 answer). (a) Pure integer C99
   `NMOD` v1 (`<= 3 x 10^9` bytes decimal, `int8` weights, `int32` scales,
   peak memory `<= 4 x 10^9` bytes) plus `SCORER` v1 (`<= 4306` bytes),
   compiled by TinyCC. (b) Binary 3 GiB (`3 x 2^30` bytes) with the same pure
@@ -578,20 +603,20 @@ is the text of S0.
   public flip waits for explicit USER action or go-ahead; account-wide
   `MavenRain/.github/FUNDING.yml` stays active. (b) USER supplies payee
   address, pricing and facilitator in S1 for live S12 wiring.
-- Q-S1-7 (R2). Cubical TT kernel source. (a) Port the `notary-lang` S2
+- Q-S1-7 (R2). Cubical TT kernel source. (a) Port the upstream S2
   kernel of today (ported from `rampart-lang` `b935f1a`). (b) Write a new
   kernel on the `tcc-evm-contract` kit front end.
 - Q-S1-8 (R3). Definition hash function. (a) Poseidon2 over BN254 Fr
-  (32-byte BE, version element 1, matching `notary-lang` S3 so circuits and
+  (32-byte BE, version element 1, matching upstream S3 so circuits and
   EVM verifiers can open definition hashes). (b) BLAKE3-256 in C with a
   version byte. (c) SHA-256.
 - Q-S1-9 (R1). Arithmetic form after removing overflow and div-by-0 traps.
   (a) One canonical form per operation with static no-overflow and
   nonzero-divisor obligations (`AddFits`, `MulFits`, nonzero `den`)
-  discharged by the checker or proved by the program (port `notary-lang`
+  discharged by the checker or proved by the program (port upstream
   S2). (b) Checked operations returning `Sum Refusal T` at runtime.
 - Q-S1-10 (T2). RISC-V zkVM ABI. (a) Static RV64IM ELF64 for SP1 `v6.3.1`
-  with 6 pinned syscalls (port `notary-lang` S8). (b) RV32IM ELF32 for RISC
+  with 6 pinned syscalls (port upstream S8). (b) RV32IM ELF32 for RISC
   Zero. (c) Neutral RV32IM ELF32 with a two-call I/O ABI.
 - Q-S1-11. Slice order. (a) S0 to S13 in the order of section 9. (b) The
   codebase database (S3) before the kernel port (S2).

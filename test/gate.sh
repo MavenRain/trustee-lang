@@ -211,14 +211,24 @@ if rg -n '\b(abort|assert)\b|\bexit[[:space:]]*\(' src/db >/dev/null; then
   echo "FAIL src/db: forbidden abort, exit or assert"
   fail=$((fail + 1))
 fi
-# Byte-for-byte port check against the pinned snapshot when present.
-if [ -d ../trustee-lang-work/s3/notary-215253e/src/db ]; then
-  snap=../trustee-lang-work/s3/notary-215253e/src/db
+# Compare the bytes with the S3 snapshot at commit 215253e when present.
+snapdir=""
+snapcount=0
+for snapcand in ../trustee-lang-work/s3/*-215253e/src/db; do
+  if [ -d "$snapcand" ]; then
+    snapdir=$snapcand
+    snapcount=$((snapcount + 1))
+  fi
+done
+if [ "$snapcount" -gt 1 ]; then
+  echo "FAIL db port cmp: expected one S3 snapshot directory, found $snapcount"
+  fail=$((fail + 1))
+elif [ "$snapcount" -eq 1 ]; then
   for pair in "fr.h:5" "fr.c:5" "poseidon2.h:6" "poseidon2.c:7"; do
     pf=${pair%:*}
     pl=${pair#*:}
     tail -n +"$pl" "src/db/$pf" >"$tmp/port-a"
-    tail -n +"$pl" "$snap/$pf" >"$tmp/port-b"
+    tail -n +"$pl" "$snapdir/$pf" >"$tmp/port-b"
     if ! cmp -s "$tmp/port-a" "$tmp/port-b"; then
       echo "FAIL db port cmp $pf: differs after header comment"
       fail=$((fail + 1))
@@ -552,7 +562,8 @@ u6_roundtrip "" test/db/u6-alias.lang alias &&
   rg -q '^def dupB ' "$tmp/u6-alias/d1/program.lang" &&
   rg -q '^def callDup ' "$tmp/u6-alias/d1/program.lang" ||
   { echo "FAIL langc export u6-alias"; fail=$((fail + 1)); }
-# Row 39: guest examples round trip (23/37 round trip; 8 state + 1 internal op refused; 5 quoted-type bare lambda).
+# Row 39 checks 26 of 40 guest examples by round trip.
+# The other rows cover 8 state cases, 1 internal op and 5 bare lambdas.
 dbchecks=$((dbchecks + 1))
 u6g_acc=0
 u6g_ok=0
@@ -601,9 +612,25 @@ for u6ex in examples/*.lang; do
   fi
 done
 echo "db: examples guest $u6g_acc round trip $u6g_ok"
-[ "$u6g_acc" -eq 38 ] && [ "$u6g_ok" -eq 24 ] && [ "$u6g_ref" -eq 9 ] && [ "$u6g_bare" -eq 5 ] && [ "$u6g_bad" -eq 0 ] ||
+[ "$u6g_acc" -eq 40 ] && [ "$u6g_ok" -eq 26 ] && [ "$u6g_ref" -eq 9 ] && [ "$u6g_bare" -eq 5 ] && [ "$u6g_bad" -eq 0 ] ||
   { echo "FAIL langc export examples guest: acc=$u6g_acc ok=$u6g_ok ref=$u6g_ref bare=$u6g_bare bad=$u6g_bad"; fail=$((fail + 1)); }
-# Row 40: kit examples round trip (26/47 round trip; 11 state, 4 finCase, 1 internal op refused; 5 bare lambda).
+# Row 40 checks 29 of 50 kit examples by round trip.
+# The other rows cover 11 state cases, 4 finCase cases, 1 internal op and 5 bare lambdas.
+# Use the same univalence fixture as the uaAt9 evaluation.
+ua_example=""
+if ! command -v errgrep >/dev/null 2>&1; then
+  echo "FAIL langc export examples kit: errgrep not found on PATH"
+  fail=$((fail + 1))
+else
+  ua_rc=0
+  ua_stem=$(errgrep ' uaAt9 =>' test/eval/expect.txt --fields 1 2>/dev/null) || ua_rc=$?
+  if [ "$ua_rc" -ne 0 ] || [ -z "$ua_stem" ] || [ ! -f "examples/$ua_stem.lang" ]; then
+    echo "FAIL langc export examples kit: univalence fixture lookup failed (rc=$ua_rc, got='$ua_stem')"
+    fail=$((fail + 1))
+  else
+    ua_example="$ua_stem.lang"
+  fi
+fi
 dbchecks=$((dbchecks + 1))
 u6k_acc=0
 u6k_ok=0
@@ -624,7 +651,7 @@ for u6ex in examples/*.lang; do
           u6k_bad=$((u6k_bad + 1))
         fi
         ;;
-      circle.lang|glue.lang|trunc.lang|univ.lang)
+      circle.lang|"$ua_example"|trunc.lang|univ.lang)
         if u6_refuse_shape "--kit" "$u6ex" "k-$u6b" '"fault":"export".*"constraint":"no surface form: finCase","kind":"definition"'; then
           u6k_ref=$((u6k_ref + 1))
         else
@@ -660,7 +687,7 @@ for u6ex in examples/*.lang; do
   fi
 done
 echo "db: examples kit $u6k_acc round trip $u6k_ok"
-[ "$u6k_acc" -eq 48 ] && [ "$u6k_ok" -eq 27 ] && [ "$u6k_ref" -eq 16 ] && [ "$u6k_bare" -eq 5 ] && [ "$u6k_bad" -eq 0 ] ||
+[ "$u6k_acc" -eq 50 ] && [ "$u6k_ok" -eq 29 ] && [ "$u6k_ref" -eq 16 ] && [ "$u6k_bare" -eq 5 ] && [ "$u6k_bad" -eq 0 ] ||
   { echo "FAIL langc export examples kit: acc=$u6k_acc ok=$u6k_ok ref=$u6k_ref bare=$u6k_bare bad=$u6k_bad"; fail=$((fail + 1)); }
 # Row 41: output is the database (rc 1, exact fault line, no stderr, database bytes unchanged).
 dbchecks=$((dbchecks + 1))

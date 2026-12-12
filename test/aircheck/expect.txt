@@ -1,0 +1,15 @@
+good.json ok
+json-trailing.json SAT_JSON
+ir-noncanon.json SAT_IR
+ir-ge-p.json SAT_IR
+ir-field.json SAT_IR
+ir-rows.json SAT_IR
+ir-pub.json SAT_IR
+ir-keys.json SAT_IR
+ir-rot.json SAT_IR
+ir-bdy-ref.json SAT_IR
+ir-both.json SAT_IR
+bdy-pub.json SAT_BOUNDARY
+bdy-val.json SAT_BOUNDARY
+tr-bad.json SAT_TRANSITION
+tr-wrap.json SAT_TRANSITION

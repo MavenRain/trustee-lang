@@ -1,0 +1,226 @@
+-- S6b U11 circuit gate in errand-lang (Q-S6-12).
+-- Runs build/cirtool, build/sattool (usage, satcheck, aircheck), 5 CLI refusal rows, test/circuit-bad/expect.txt, BN254 smoke, BN254/Goldilocks lowerings, grid, pub + AIR shape, contract/proof coexistence, and 4 byte pins.
+
+def onInt : Interrupt -> Script ExitCode := fun (_ : Interrupt) => exit ExitCode (exitCodeOf 130)
+
+def outLine : Text -> Script Unit := fun (s : Text) => scriptBind (Result StdioErr Unit) Unit (writeStdout (textToBytes "{s}\n")) (fun (_ : Result StdioErr Unit) => scriptPure Unit unit)
+
+def writeOut : Bytes -> Script Unit := fun (b : Bytes) => boolIf (intEq (natToInt (bytesLen b)) 0) (scriptPure Unit unit) (boolIf (textEndsWith "\n" (option "" (fun (t : Text) => t) (bytesToText b))) (scriptBind (Result StdioErr Unit) Unit (writeStdout b) (fun (_ : Result StdioErr Unit) => scriptPure Unit unit)) (outLine (option "<non-utf8>" (fun (t : Text) => t) (bytesToText b))))
+
+def bytesToTextLossy : Bytes -> Text := fun (b : Bytes) => option "<non-utf8>" (fun (t : Text) => t) (bytesToText b)
+
+def isNotFoundErr : FsErr -> Bool := fun (e : FsErr) => fold true false false false false false false false false false false (fun (_ : Nat) => false) e
+
+def runCmd : List Bytes -> Duration -> Nat -> Nat -> Script (Result Text (Prod Nat (Prod Bytes Bytes))) := fun (args : List Bytes) (timeout : Duration) (outCap errCap : Nat) => option (scriptPure (Result Text (Prod Nat (Prod Bytes Bytes))) (resErr Text (Prod Nat (Prod Bytes Bytes)) "invalid cmdSpec")) (fun (sp : CmdSpec) => scriptBind ProcResult (Result Text (Prod Nat (Prod Bytes Bytes))) (procRun sp b"") (fun (r : ProcResult) => fold (fun (code : Nat) (out err : Bytes) => scriptPure (Result Text (Prod Nat (Prod Bytes Bytes))) (resOk Text (Prod Nat (Prod Bytes Bytes)) (pair code (pair out err)))) (fun (sig : Nat) (_ _ : Bytes) => scriptPure (Result Text (Prod Nat (Prod Bytes Bytes))) (resErr Text (Prod Nat (Prod Bytes Bytes)) "killed by signal {intToText (natToInt sig)}")) (fun (_ : FsErr) => scriptPure (Result Text (Prod Nat (Prod Bytes Bytes))) (resErr Text (Prod Nat (Prod Bytes Bytes)) "spawn failed")) (fun (_ _ : Bytes) => scriptPure (Result Text (Prod Nat (Prod Bytes Bytes))) (resErr Text (Prod Nat (Prod Bytes Bytes)) "timed out")) (scriptPure (Result Text (Prod Nat (Prod Bytes Bytes))) (resErr Text (Prod Nat (Prod Bytes Bytes)) "output exceeded cap")) r)) (cmdSpec args timeout outCap errCap)
+
+def hasExactLine : Text -> List Text -> Bool := fun (want : Text) (lines : List Text) => fold (fun (line : Text) (acc : Bool) => boolOr acc (textEq line want)) false lines
+
+def hasFailLine : List Text -> Bool := fun (lines : List Text) => fold (fun (line : Text) (acc : Bool) => boolOr acc (textStartsWith "FAIL" line)) false lines
+
+def firstLine : Text -> Text := fun (s : Text) => option "" (fun (line : Text) => line) (listGet (textLines s) 0)
+
+def checkCirtoolOutput : Nat -> Text -> Script Int := fun (code : Nat) (outText : Text) => boolIf (intEq (natToInt code) 0) (boolIf (boolAnd (boolAnd (hasExactLine "cir unsat rows: 8 checked" (textLines outText)) (hasExactLine "cir json rows: 2 checked" (textLines outText))) (boolNot (hasFailLine (textLines outText)))) (scriptPure Int 0) (scriptBind Unit Int (outLine "FAIL cirtool: unexpected output lines") (fun (_ : Unit) => scriptPure Int 1))) (scriptBind Unit Int (outLine "FAIL cirtool: exit {intToText (natToInt code)}") (fun (_ : Unit) => scriptPure Int 1))
+
+def checkCirtool : Script Int := scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/cirtool" nil) (durationOf 30000000000) 16384 16384) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL cirtool: {e}") (fun (_ : Unit) => scriptPure Int 1)) (fun (p : Prod Nat (Prod Bytes Bytes)) => scriptBind Unit Int (writeOut (first (second p))) (fun (_ : Unit) => checkCirtoolOutput (first p) (bytesToTextLossy (first (second p))))) r)
+
+def checkSatUsageResult : Prod Nat (Prod Bytes Bytes) -> Script Int := fun (p : Prod Nat (Prod Bytes Bytes)) => boolIf (intEq (natToInt (first p)) 2) (boolIf (textStartsWith "sattool: USAGE:" (firstLine (bytesToTextLossy (second (second p))))) (boolIf (intEq (natToInt (bytesLen (first (second p)))) 0) (scriptPure Int 0) (scriptBind Unit Int (outLine "FAIL sattool usage: unexpected stdout") (fun (_ : Unit) => scriptPure Int 1))) (scriptBind Unit Int (outLine "FAIL sattool usage: stderr '{firstLine (bytesToTextLossy (second (second p)))}' missing 'sattool: USAGE:'") (fun (_ : Unit) => scriptPure Int 1))) (scriptBind Unit Int (outLine "FAIL sattool usage: exit {intToText (natToInt (first p))} != 2") (fun (_ : Unit) => scriptPure Int 1))
+
+def checkSatUsage : Script Int := scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/sattool" nil) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL sattool usage: {e}") (fun (_ : Unit) => scriptPure Int 1)) checkSatUsageResult r)
+
+def checkSatOkResult : Text -> Prod Nat (Prod Bytes Bytes) -> Script Int := fun (label : Text) (p : Prod Nat (Prod Bytes Bytes)) => boolIf (intEq (natToInt (first p)) 0) (boolIf (textStartsWith "ok:" (firstLine (bytesToTextLossy (first (second p))))) (boolIf (intEq (natToInt (bytesLen (second (second p)))) 0) (scriptPure Int 0) (scriptBind Unit Int (outLine "FAIL {label}: unexpected stderr '{firstLine (bytesToTextLossy (second (second p)))}'") (fun (_ : Unit) => scriptPure Int 1))) (scriptBind Unit Int (outLine "FAIL {label}: stdout '{firstLine (bytesToTextLossy (first (second p)))}' missing 'ok:'") (fun (_ : Unit) => scriptPure Int 1))) (scriptBind Unit Int (outLine "FAIL {label}: exit {intToText (natToInt (first p))} != 0 (stderr '{firstLine (bytesToTextLossy (second (second p)))}')") (fun (_ : Unit) => scriptPure Int 1))
+
+def checkSatErrResult : Text -> Text -> Prod Nat (Prod Bytes Bytes) -> Script Int := fun (label want : Text) (p : Prod Nat (Prod Bytes Bytes)) => boolIf (intEq (natToInt (first p)) 1) (boolIf (textStartsWith "sattool: {want}:" (firstLine (bytesToTextLossy (second (second p))))) (boolIf (intEq (natToInt (bytesLen (first (second p)))) 0) (scriptPure Int 0) (scriptBind Unit Int (outLine "FAIL {label}: unexpected stdout '{firstLine (bytesToTextLossy (first (second p)))}'") (fun (_ : Unit) => scriptPure Int 1))) (scriptBind Unit Int (outLine "FAIL {label}: stderr '{firstLine (bytesToTextLossy (second (second p)))}' missing 'sattool: {want}:'") (fun (_ : Unit) => scriptPure Int 1))) (scriptBind Unit Int (outLine "FAIL {label}: exit {intToText (natToInt (first p))} != 1 (stdout '{firstLine (bytesToTextLossy (first (second p)))}' stderr '{firstLine (bytesToTextLossy (second (second p)))}')") (fun (_ : Unit) => scriptPure Int 1))
+
+def runSatRow : Text -> Text -> Text -> Script (Prod Int Int) := fun (dir file want : Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) (Prod Int Int) (runCmd (cons b"build/sattool" (cons (textToBytes "{dir}/{file}") nil)) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script (Prod Int Int)) (fun (e : Text) => scriptBind Unit (Prod Int Int) (outLine "FAIL {dir}/{file}: {e}") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 1))) (fun (p : Prod Nat (Prod Bytes Bytes)) => scriptBind Int (Prod Int Int) (boolIf (textEq want "ok") (checkSatOkResult "{dir}/{file}" p) (checkSatErrResult "{dir}/{file}" want p)) (fun (f : Int) => scriptPure (Prod Int Int) (pair f 1))) r)
+
+def checkExpectParts : Text -> Text -> List Text -> Script (Prod Int Int) := fun (dir raw : Text) (parts : List Text) => boolIf (intEq (natToInt (listLen parts)) 2) (option (scriptBind Unit (Prod Int Int) (outLine "FAIL {dir}/expect.txt: missing file in '{raw}'") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 0))) (fun (file : Text) => option (scriptBind Unit (Prod Int Int) (outLine "FAIL {dir}/expect.txt: missing code in '{raw}'") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 0))) (fun (want : Text) => runSatRow dir file want) (listGet parts 1)) (listGet parts 0)) (scriptBind Unit (Prod Int Int) (outLine "FAIL {dir}/expect.txt: bad line '{raw}'") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 0)))
+
+def checkExpectLine : Text -> Text -> Script (Prod Int Int) := fun (dir line : Text) => boolIf (textEq (textTrim line) "") (scriptPure (Prod Int Int) (pair 0 0)) (checkExpectParts dir (textTrim line) (textSplit " " (textTrim line)))
+
+def checkExpectLines : Text -> List Text -> Script (Prod Int Int) := fun (dir : Text) (lines : List Text) => fold (fun (line : Text) (rest : Script (Prod Int Int)) => scriptBind (Prod Int Int) (Prod Int Int) (checkExpectLine dir line) (fun (p1 : Prod Int Int) => scriptBind (Prod Int Int) (Prod Int Int) rest (fun (p2 : Prod Int Int) => scriptPure (Prod Int Int) (pair (intAdd (first p1) (first p2)) (intAdd (second p1) (second p2)))))) (scriptPure (Prod Int Int) (pair 0 0)) lines
+
+def checkSatDir : Text -> Script (Prod Int Int) := fun (dir : Text) => option (scriptBind Unit (Prod Int Int) (outLine "FAIL {dir}/expect.txt: bad path") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 0))) (fun (p : FsPath) => scriptBind (Capped FsErr Bytes) (Prod Int Int) (fsRead p 65536) (fun (rr : Capped FsErr Bytes) => fold (fun (b : Bytes) => option (scriptBind Unit (Prod Int Int) (outLine "FAIL {dir}/expect.txt: non-utf8") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 0))) (fun (txt : Text) => scriptBind (Prod Int Int) (Prod Int Int) (checkExpectLines dir (textLines txt)) (fun (res : Prod Int Int) => boolIf (intEq (second res) 0) (scriptBind Unit (Prod Int Int) (outLine "FAIL {dir}/expect.txt: empty") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair (intAdd (first res) 1) 0))) (scriptPure (Prod Int Int) res))) (bytesToText b)) (scriptBind Unit (Prod Int Int) (outLine "FAIL {dir}/expect.txt: over cap") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 0))) (fun (_ : FsErr) => scriptBind Unit (Prod Int Int) (outLine "FAIL {dir}/expect.txt: read failed") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 0))) rr)) (fsPath (textToBytes "{dir}/expect.txt"))
+
+def checkSatAll : Script Int := scriptBind Int Int checkSatUsage (fun (fUse : Int) => scriptBind (Prod Int Int) Int (checkSatDir "test/satcheck") (fun (satRes : Prod Int Int) => scriptBind Unit Int (outLine "sat bad rows: {intToText (intAdd (second satRes) 1)} checked") (fun (_ : Unit) => scriptBind (Prod Int Int) Int (checkSatDir "test/aircheck") (fun (airRes : Prod Int Int) => scriptBind Unit Int (outLine "air bad rows: {intToText (second airRes)} checked") (fun (_ : Unit) => scriptPure Int (intAdd fUse (intAdd (first satRes) (first airRes))))))))
+
+def checkAbsentOne : Text -> Text -> Script Int := fun (label pathText : Text) => option (scriptBind Unit Int (outLine "FAIL {label}: bad path {pathText}") (fun (_ : Unit) => scriptPure Int 1)) (fun (p : FsPath) => scriptBind (Result FsErr FsStat) Int (fsStat p false) (fun (sr : Result FsErr FsStat) => resultCase FsErr FsStat (Script Int) (fun (e : FsErr) => boolIf (isNotFoundErr e) (scriptPure Int 0) (scriptBind Unit Int (outLine "FAIL {label}: stat failed for {pathText}") (fun (_ : Unit) => scriptPure Int 1))) (fun (_ : FsStat) => scriptBind Unit Int (outLine "FAIL {label}: refused build created {pathText}") (fun (_ : Unit) => scriptPure Int 1)) sr)) (fsPath (textToBytes pathText))
+
+def checkAbsentAll : Text -> List Text -> Script Int := fun (label : Text) (paths : List Text) => fold (fun (pathText : Text) (rest : Script Int) => scriptBind Int Int (checkAbsentOne label pathText) (fun (f1 : Int) => scriptBind Int Int rest (fun (f2 : Int) => scriptPure Int (intAdd f1 f2)))) (scriptPure Int 0) paths
+
+def checkRefusalResult : Text -> Text -> List Text -> Prod Nat (Prod Bytes Bytes) -> Script Int := fun (label wantErr : Text) (outPaths : List Text) (p : Prod Nat (Prod Bytes Bytes)) => scriptBind Int Int (checkAbsentAll label outPaths) (fun (fOut : Int) => boolIf (intEq (natToInt (first p)) 2) (boolIf (textEq (firstLine (bytesToTextLossy (second (second p)))) wantErr) (boolIf (intEq (natToInt (bytesLen (first (second p)))) 0) (scriptPure Int fOut) (scriptBind Unit Int (outLine "FAIL {label}: unexpected stdout") (fun (_ : Unit) => scriptPure Int (intAdd fOut 1)))) (scriptBind Unit Int (outLine "FAIL {label}: stderr '{firstLine (bytesToTextLossy (second (second p)))}' != '{wantErr}'") (fun (_ : Unit) => scriptPure Int (intAdd fOut 1)))) (scriptBind Unit Int (outLine "FAIL {label}: exit {intToText (natToInt (first p))} != 2") (fun (_ : Unit) => scriptPure Int (intAdd fOut 1))))
+
+def checkRefusal : Text -> List Bytes -> Text -> List Text -> Script Int := fun (label : Text) (args : List Bytes) (wantErr : Text) (outPaths : List Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/langc" args) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL {label}: {e}") (fun (_ : Unit) => scriptPure Int 1)) (checkRefusalResult label wantErr outPaths) r)
+
+def parseCircuitBadParts : List Text -> Option (Prod Text (Prod Text Text)) := fun (parts : List Text) => boolIf (intEq (natToInt (listLen parts)) 3) (option none (fun (file : Text) => option none (fun (flag : Text) => option none (fun (code : Text) => some (pair file (pair flag code))) (listGet parts 2)) (listGet parts 1)) (listGet parts 0)) none
+
+def parseCircuitBadRow : Text -> Option (Prod Text (Prod Text Text)) := fun (raw : Text) => parseCircuitBadParts (textSplit " " (textTrim raw))
+
+def circuitBadOutPath : Text -> Text -> Text -> Text := fun (tmpText file flag : Text) => "{tmpText}/bad-{file}{flag}.json"
+
+def isCircuitBadMatch : Text -> Nat -> Nat -> Text -> Bool := fun (want : Text) (exitCode outLen : Nat) (errFirst : Text) => boolAnd (intEq (natToInt exitCode) 1) (boolAnd (intEq (natToInt outLen) 0) (textStartsWith "langc: {want}:" errFirst))
+
+def isSmokeSatMatch : Text -> Nat -> Nat -> Text -> Bool := fun (wantOut : Text) (exitCode errLen : Nat) (outFirst : Text) => boolAnd (intEq (natToInt exitCode) 0) (boolAnd (intEq (natToInt errLen) 0) (textEq outFirst wantOut))
+
+def bn254PinHash : Text := "d4976f6447ff274cae8967cad0b125e772f87942dc7dffbccc843208a8fc72b9"
+
+def gridBn254PinHash : Text := "c55fc94e59298a78e983ceb31e672a2059fc34265b87d6f45b31e1dae96ac06b"
+
+def isPinHashMatch : Text -> Text -> Text -> Bool := fun (want h1 h2 : Text) => boolAnd (textEq h1 want) (textEq h2 want)
+
+def plonkishSummaryLine : Int -> Text := fun (fails : Int) => boolIf (intEq fails 0) "plonkish: 6 circuits, 6 witnesses ok" "plonkish: 0 circuits, 0 witnesses ok"
+
+def gridSummaryLine : Int -> Text := fun (fails : Int) => "circuit grid: 16 witnesses x 2 printers, {intToText fails} failures"
+
+def pubSummaryLine : Int -> Text := fun (fails : Int) => "circuit pub: 2 witnesses x 2 printers, {intToText fails} failures"
+
+def bytesPinSummaryLine : Int -> Text := fun (mismatches : Int) => "circuit bytes: 4 outputs pinned, {intToText mismatches} mismatches"
+
+def goldilocksPinHash : Text := "6240830bca4cb129593426ce8986ef8b64ac14331de46483c97b0a2d1470da09"
+
+def gridGoldilocksPinHash : Text := "a44673ec24f21c7b498af4ef397211019f3d7f0ea69193ae4807856f176f299a"
+
+def airSummaryLine : Int -> Text := fun (fails : Int) => boolIf (intEq fails 0) "air: 6 circuits, 6 witnesses ok" "air: 0 circuits, 0 witnesses ok"
+
+def lowerSummaryLine : Int -> Int -> Text := fun (fBn fAir : Int) => "circuit lowerings: {intToText (intAdd (boolIf (intEq fBn 0) 1 0) (boolIf (intEq fAir 0) 1 0))} lowered"
+
+def refusalSummaryLine : Int -> Text := fun (rows : Int) => "circuit refusals: {intToText (intAdd 5 rows)} checked"
+
+def coexistSummaryLine : Int -> Text := fun (fails : Int) => "circuit coexist: 4 targets checked, {intToText fails} failures"
+
+def isCleanBuild : Nat -> Nat -> Nat -> Bool := fun (exitCode outLen errLen : Nat) => boolAnd (intEq (natToInt exitCode) 0) (boolAnd (intEq (natToInt outLen) 0) (intEq (natToInt errLen) 0))
+
+def emptySha256 : Text := "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
+def isBuiltOutput : Text -> Bool := fun (h : Text) => boolNot (textEq h emptySha256)
+
+def hasSubstr : Text -> Text -> Bool := fun (needle hay : Text) => option false (fun (_ : Nat) => true) (textFind needle hay)
+
+def isPubAirShape : Text -> Bool := fun (s : Text) => boolAnd (hasSubstr "\"k\":3,\"rows\":8," s) (boolAnd (hasSubstr "\"public\":5," s) (boolAnd (hasSubstr "\"k\":6,\"rows\":64," s) (hasSubstr "\"public\":33," s)))
+
+def lawParseCircuitBadRowOk : Path (Option (Prod Text (Prod Text Text))) (parseCircuitBadRow "no-entry.lang --plonkish CIRCUIT_ENTRY") (some (pair "no-entry.lang" (pair "--plonkish" "CIRCUIT_ENTRY"))) := refl
+
+def lawParseCircuitBadRowBad : Path (Option (Prod Text (Prod Text Text))) (parseCircuitBadRow "only-two tokens") none := refl
+
+def lawCircuitBadOutPathPlonkish : Path Text (circuitBadOutPath "/tmp/t" "no-entry.lang" "--plonkish") "/tmp/t/bad-no-entry.lang--plonkish.json" := refl
+
+def lawCircuitBadOutPathAir : Path Text (circuitBadOutPath "/tmp/t" "no-entry.lang" "--air") "/tmp/t/bad-no-entry.lang--air.json" := refl
+
+def lawCircuitBadMatchOk : Path Bool (isCircuitBadMatch "CIRCUIT_ENTRY" 1 0 "langc: CIRCUIT_ENTRY: -: program has no top-level zkProve entry") true := refl
+
+def lawCircuitBadMatchWrongCode : Path Bool (isCircuitBadMatch "CIRCUIT_FIELD" 1 0 "langc: CIRCUIT_LOWER: x: unsupported") false := refl
+
+def lawCircuitBadMatchWrongExit : Path Bool (isCircuitBadMatch "CIRCUIT_ENTRY" 0 0 "langc: CIRCUIT_ENTRY: -") false := refl
+
+def lawCircuitBadMatchNonEmptyOut : Path Bool (isCircuitBadMatch "CIRCUIT_ENTRY" 1 5 "langc: CIRCUIT_ENTRY: -") false := refl
+
+def lawSmokeSatMatchOk : Path Bool (isSmokeSatMatch "ok: 2 circuits, 2 witnesses" 0 0 "ok: 2 circuits, 2 witnesses") true := refl
+
+def lawSmokeSatMatchWrongCount : Path Bool (isSmokeSatMatch "ok: 2 circuits, 2 witnesses" 0 0 "ok: 1 circuits, 1 witnesses") false := refl
+
+def lawSmokeSatMatchWithStderr : Path Bool (isSmokeSatMatch "ok: 2 circuits, 2 witnesses" 0 3 "ok: 2 circuits, 2 witnesses") false := refl
+
+def lawPinHashMatchOk : Path Bool (isPinHashMatch "aaaa" "aaaa" "aaaa") true := refl
+
+def lawPinHashMatchMismatchFirst : Path Bool (isPinHashMatch "aaaa" "bbbb" "aaaa") false := refl
+
+def lawPinHashMatchMismatchRepeat : Path Bool (isPinHashMatch "aaaa" "aaaa" "bbbb") false := refl
+
+def lawPlonkishSummaryOk : Path Text (plonkishSummaryLine 0) "plonkish: 6 circuits, 6 witnesses ok" := refl
+
+def lawPlonkishSummaryFail : Path Text (plonkishSummaryLine 1) "plonkish: 0 circuits, 0 witnesses ok" := refl
+
+def lawGridSummaryOk : Path Text (gridSummaryLine 0) "circuit grid: 16 witnesses x 2 printers, 0 failures" := refl
+
+def lawPubSummaryOk : Path Text (pubSummaryLine 0) "circuit pub: 2 witnesses x 2 printers, 0 failures" := refl
+
+def lawBytesPinSummaryOk : Path Text (bytesPinSummaryLine 0) "circuit bytes: 4 outputs pinned, 0 mismatches" := refl
+
+def lawBytesPinSummaryFail : Path Text (bytesPinSummaryLine 2) "circuit bytes: 4 outputs pinned, 2 mismatches" := refl
+
+def lawBn254PinLen : Path Int (natToInt (textLen bn254PinHash)) 64 := refl
+
+def lawGridBn254PinLen : Path Int (natToInt (textLen gridBn254PinHash)) 64 := refl
+
+def lawGoldilocksPinLen : Path Int (natToInt (textLen goldilocksPinHash)) 64 := refl
+
+def lawGridGoldilocksPinLen : Path Int (natToInt (textLen gridGoldilocksPinHash)) 64 := refl
+
+def lawAirSummaryOk : Path Text (airSummaryLine 0) "air: 6 circuits, 6 witnesses ok" := refl
+
+def lawAirSummaryFail : Path Text (airSummaryLine 1) "air: 0 circuits, 0 witnesses ok" := refl
+
+def lawLowerSummaryBoth : Path Text (lowerSummaryLine 0 0) "circuit lowerings: 2 lowered" := refl
+
+def lawLowerSummaryOne : Path Text (lowerSummaryLine 0 1) "circuit lowerings: 1 lowered" := refl
+
+def lawLowerSummaryNone : Path Text (lowerSummaryLine 2 1) "circuit lowerings: 0 lowered" := refl
+
+def lawRefusalSummaryFull : Path Text (refusalSummaryLine 11) "circuit refusals: 16 checked" := refl
+
+def lawRefusalSummaryEmpty : Path Text (refusalSummaryLine 0) "circuit refusals: 5 checked" := refl
+
+def lawCoexistSummaryOk : Path Text (coexistSummaryLine 0) "circuit coexist: 4 targets checked, 0 failures" := refl
+
+def lawCoexistSummaryFail : Path Text (coexistSummaryLine 3) "circuit coexist: 4 targets checked, 3 failures" := refl
+
+def lawCleanBuildOk : Path Bool (isCleanBuild 0 0 0) true := refl
+
+def lawCleanBuildExit : Path Bool (isCleanBuild 1 0 0) false := refl
+
+def lawCleanBuildStderr : Path Bool (isCleanBuild 0 0 4) false := refl
+
+def lawEmptySha256 : Path Text (hexEncode (sha256ToBytes (sha256 b""))) emptySha256 := refl
+
+def lawBuiltOutputEmpty : Path Bool (isBuiltOutput emptySha256) false := refl
+
+def lawBuiltOutputSome : Path Bool (isBuiltOutput bn254PinHash) true := refl
+
+def lawHasSubstrYes : Path Bool (hasSubstr "rows" "the rows here") true := refl
+
+def lawHasSubstrNo : Path Bool (hasSubstr "rows" "the row here") false := refl
+
+def lawPubAirShapeOk : Path Bool (isPubAirShape "\"k\":3,\"rows\":8,\"public\":5,\"k\":6,\"rows\":64,\"public\":33,") true := refl
+
+def lawPubAirShapeNoGrowth : Path Bool (isPubAirShape "\"k\":3,\"rows\":8,\"public\":5,\"k\":5,\"rows\":32,\"public\":33,") false := refl
+
+def checkCircuitBadBuild : Text -> Text -> Text -> Text -> Text -> Script Int := fun (label pathText flag want outPath : Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/langc" (cons b"build" (cons (textToBytes pathText) (cons (textToBytes flag) (cons (textToBytes outPath) nil))))) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL {label}: build {e}") (fun (_ : Unit) => scriptPure Int 1)) (fun (p : Prod Nat (Prod Bytes Bytes)) => scriptBind Int Int (checkAbsentOne label outPath) (fun (fOut : Int) => boolIf (isCircuitBadMatch want (first p) (bytesLen (first (second p))) (firstLine (bytesToTextLossy (second (second p))))) (scriptPure Int fOut) (scriptBind Unit Int (outLine "FAIL {label}: exit {intToText (natToInt (first p))} stdout '{firstLine (bytesToTextLossy (first (second p)))}' stderr '{firstLine (bytesToTextLossy (second (second p)))}' want 'langc: {want}:'") (fun (_ : Unit) => scriptPure Int (intAdd fOut 1))))) r)
+
+def runCircuitBadRow : Text -> Text -> Text -> Text -> Script (Prod Int Int) := fun (tmpText file flag want : Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) (Prod Int Int) (runCmd (cons b"build/langc" (cons b"check" (cons (textToBytes "test/circuit-bad/{file}") nil))) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script (Prod Int Int)) (fun (e : Text) => scriptBind Unit (Prod Int Int) (outLine "FAIL test/circuit-bad/{file} ({flag}): check {e}") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 1))) (fun (p : Prod Nat (Prod Bytes Bytes)) => boolIf (intEq (natToInt (first p)) 0) (scriptBind Int (Prod Int Int) (checkCircuitBadBuild "test/circuit-bad/{file} ({flag})" "test/circuit-bad/{file}" flag want (circuitBadOutPath tmpText file flag)) (fun (f : Int) => scriptPure (Prod Int Int) (pair f 1))) (scriptBind Unit (Prod Int Int) (outLine "FAIL test/circuit-bad/{file} ({flag}): check exit {intToText (natToInt (first p))} stderr '{firstLine (bytesToTextLossy (second (second p)))}'") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 1)))) r)
+
+def checkCircuitBadLine : Text -> Text -> Script (Prod Int Int) := fun (tmpText line : Text) => boolIf (textEq (textTrim line) "") (scriptPure (Prod Int Int) (pair 0 0)) (option (scriptBind Unit (Prod Int Int) (outLine "FAIL test/circuit-bad/expect.txt: bad line '{textTrim line}'") (fun (_ : Unit) => scriptPure (Prod Int Int) (pair 1 0))) (fun (row : Prod Text (Prod Text Text)) => runCircuitBadRow tmpText (first row) (first (second row)) (second (second row))) (parseCircuitBadRow line))
+
+def checkCircuitBadLines : Text -> List Text -> Script (Prod Int Int) := fun (tmpText : Text) (lines : List Text) => fold (fun (line : Text) (rest : Script (Prod Int Int)) => scriptBind (Prod Int Int) (Prod Int Int) (checkCircuitBadLine tmpText line) (fun (p1 : Prod Int Int) => scriptBind (Prod Int Int) (Prod Int Int) rest (fun (p2 : Prod Int Int) => scriptPure (Prod Int Int) (pair (intAdd (first p1) (first p2)) (intAdd (second p1) (second p2)))))) (scriptPure (Prod Int Int) (pair 0 0)) lines
+
+def checkCircuitBadDir : Text -> Script Int := fun (tmpText : Text) => option (scriptBind Unit Int (outLine "FAIL test/circuit-bad/expect.txt: bad path") (fun (_ : Unit) => scriptBind Unit Int (outLine (refusalSummaryLine 0)) (fun (_ : Unit) => scriptPure Int 1))) (fun (p : FsPath) => scriptBind (Capped FsErr Bytes) Int (fsRead p 65536) (fun (rr : Capped FsErr Bytes) => fold (fun (b : Bytes) => option (scriptBind Unit Int (outLine "FAIL test/circuit-bad/expect.txt: non-utf8") (fun (_ : Unit) => scriptBind Unit Int (outLine (refusalSummaryLine 0)) (fun (_ : Unit) => scriptPure Int 1))) (fun (txt : Text) => scriptBind (Prod Int Int) Int (checkCircuitBadLines tmpText (textLines txt)) (fun (res : Prod Int Int) => scriptBind Unit Int (outLine (refusalSummaryLine (second res))) (fun (_ : Unit) => boolIf (intEq (second res) 0) (scriptBind Unit Int (outLine "FAIL test/circuit-bad/expect.txt: empty") (fun (_ : Unit) => scriptPure Int (intAdd (first res) 1))) (scriptPure Int (first res))))) (bytesToText b)) (scriptBind Unit Int (outLine "FAIL test/circuit-bad/expect.txt: over cap") (fun (_ : Unit) => scriptBind Unit Int (outLine (refusalSummaryLine 0)) (fun (_ : Unit) => scriptPure Int 1))) (fun (_ : FsErr) => scriptBind Unit Int (outLine "FAIL test/circuit-bad/expect.txt: read failed") (fun (_ : Unit) => scriptBind Unit Int (outLine (refusalSummaryLine 0)) (fun (_ : Unit) => scriptPure Int 1))) rr)) (fsPath b"test/circuit-bad/expect.txt")
+
+def checkSmokeSat : Text -> Text -> Text -> Script Int := fun (label outPath wantOut : Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/sattool" (cons (textToBytes outPath) nil)) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL {label}: sattool {e}") (fun (_ : Unit) => scriptPure Int 1)) (fun (p : Prod Nat (Prod Bytes Bytes)) => boolIf (isSmokeSatMatch wantOut (first p) (bytesLen (second (second p))) (firstLine (bytesToTextLossy (first (second p))))) (scriptPure Int 0) (scriptBind Unit Int (outLine "FAIL {label}: sattool exit {intToText (natToInt (first p))} stdout '{firstLine (bytesToTextLossy (first (second p)))}' stderr '{firstLine (bytesToTextLossy (second (second p)))}' want '{wantOut}'") (fun (_ : Unit) => scriptPure Int 1))) r)
+
+def checkSmokeBuild : Text -> Text -> Text -> Text -> Text -> Script Int := fun (flag label pathText outPath wantOut : Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/langc" (cons b"build" (cons (textToBytes pathText) (cons (textToBytes flag) (cons (textToBytes outPath) nil))))) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL {label}: build {e}") (fun (_ : Unit) => scriptPure Int 1)) (fun (p : Prod Nat (Prod Bytes Bytes)) => boolIf (isCleanBuild (first p) (bytesLen (first (second p))) (bytesLen (second (second p)))) (checkSmokeSat label outPath wantOut) (scriptBind Unit Int (outLine "FAIL {label}: build exit {intToText (natToInt (first p))} stdout '{firstLine (bytesToTextLossy (first (second p)))}' stderr '{firstLine (bytesToTextLossy (second (second p)))}'") (fun (_ : Unit) => scriptPure Int 1))) r)
+
+def checkCircuitSmoke : Text -> Script Int := fun (tmpText : Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/langc" (cons b"check" (cons b"test/circuit-smoke/bn254-core.lang" nil))) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => scriptBind Int Int (resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL test/circuit-smoke/bn254-core.lang: check {e}") (fun (_ : Unit) => scriptPure Int 1)) (fun (p : Prod Nat (Prod Bytes Bytes)) => boolIf (intEq (natToInt (first p)) 0) (checkSmokeBuild "--plonkish" "test/circuit-smoke/bn254-core.lang" "test/circuit-smoke/bn254-core.lang" "{tmpText}/smoke-bn254-core.json" "ok: 2 circuits, 2 witnesses") (scriptBind Unit Int (outLine "FAIL test/circuit-smoke/bn254-core.lang: check exit {intToText (natToInt (first p))} stderr '{firstLine (bytesToTextLossy (second (second p)))}'") (fun (_ : Unit) => scriptPure Int 1))) r) (fun (f : Int) => scriptBind Unit Int (outLine "circuit smoke rows: 1 checked") (fun (_ : Unit) => scriptPure Int f)))
+
+def checkPlonkishFixture : Text -> Text -> Text -> Text -> Text -> Script Int := fun (flag label srcPath outPath wantOut : Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/langc" (cons b"check" (cons (textToBytes srcPath) nil))) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL {label}: check {e}") (fun (_ : Unit) => scriptPure Int 1)) (fun (p : Prod Nat (Prod Bytes Bytes)) => boolIf (intEq (natToInt (first p)) 0) (checkSmokeBuild flag label srcPath outPath wantOut) (scriptBind Unit Int (outLine "FAIL {label}: check exit {intToText (natToInt (first p))} stderr '{firstLine (bytesToTextLossy (second (second p)))}'") (fun (_ : Unit) => scriptPure Int 1))) r)
+
+def hashFileSha256 : Text -> Script (Result Text Text) := fun (pathText : Text) => option (scriptPure (Result Text Text) (resErr Text Text "bad path {pathText}")) (fun (p : FsPath) => scriptBind (Capped FsErr Bytes) (Result Text Text) (fsRead p 524288) (fun (rr : Capped FsErr Bytes) => fold (fun (b : Bytes) => scriptPure (Result Text Text) (resOk Text Text (hexEncode (sha256ToBytes (sha256 b))))) (scriptPure (Result Text Text) (resErr Text Text "over cap {pathText}")) (fun (_ : FsErr) => scriptPure (Result Text Text) (resErr Text Text "read failed {pathText}")) rr)) (fsPath (textToBytes pathText))
+
+def checkPinHashes : Text -> Text -> Text -> Text -> Script Int := fun (label out1 out2 wantHash : Text) => scriptBind (Result Text Text) Int (hashFileSha256 out1) (fun (r1 : Result Text Text) => resultCase Text Text (Script Int) (fun (e1 : Text) => scriptBind Unit Int (outLine "FAIL circuit bytes {label}: {e1}") (fun (_ : Unit) => scriptPure Int 1)) (fun (h1 : Text) => scriptBind (Result Text Text) Int (hashFileSha256 out2) (fun (r2 : Result Text Text) => resultCase Text Text (Script Int) (fun (e2 : Text) => scriptBind Unit Int (outLine "FAIL circuit bytes {label}: {e2}") (fun (_ : Unit) => scriptPure Int 1)) (fun (h2 : Text) => boolIf (isPinHashMatch wantHash h1 h2) (scriptPure Int 0) (scriptBind Unit Int (outLine "FAIL circuit bytes {label}: want {wantHash} got1 {h1} got2 {h2}") (fun (_ : Unit) => scriptPure Int 1))) r2)) r1)
+
+def checkBytePinOne : Text -> Text -> Text -> Text -> Text -> Text -> Script Int := fun (flag label srcPath out1 out2 wantHash : Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/langc" (cons b"build" (cons (textToBytes srcPath) (cons (textToBytes flag) (cons (textToBytes out2) nil))))) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL circuit bytes {label}: repeat build {e}") (fun (_ : Unit) => scriptPure Int 1)) (fun (p : Prod Nat (Prod Bytes Bytes)) => boolIf (isCleanBuild (first p) (bytesLen (first (second p))) (bytesLen (second (second p)))) (checkPinHashes label out1 out2 wantHash) (scriptBind Unit Int (outLine "FAIL circuit bytes {label}: repeat build exit {intToText (natToInt (first p))} stderr '{firstLine (bytesToTextLossy (second (second p)))}'") (fun (_ : Unit) => scriptPure Int 1))) r)
+
+def checkPubAirShape : Text -> Script Int := fun (pathText : Text) => option (scriptBind Unit Int (outLine "FAIL test/circuit-pub/pub-goldilocks.lang: bad path {pathText}") (fun (_ : Unit) => scriptPure Int 1)) (fun (p : FsPath) => scriptBind (Capped FsErr Bytes) Int (fsRead p 524288) (fun (rr : Capped FsErr Bytes) => fold (fun (b : Bytes) => option (scriptBind Unit Int (outLine "FAIL test/circuit-pub/pub-goldilocks.lang: non-utf8") (fun (_ : Unit) => scriptPure Int 1)) (fun (txt : Text) => boolIf (isPubAirShape txt) (scriptPure Int 0) (scriptBind Unit Int (outLine "FAIL test/circuit-pub/pub-goldilocks.lang: unexpected AIR pub shape") (fun (_ : Unit) => scriptPure Int 1))) (bytesToText b)) (scriptBind Unit Int (outLine "FAIL test/circuit-pub/pub-goldilocks.lang: over cap") (fun (_ : Unit) => scriptPure Int 1)) (fun (_ : FsErr) => scriptBind Unit Int (outLine "FAIL test/circuit-pub/pub-goldilocks.lang: read failed") (fun (_ : Unit) => scriptPure Int 1)) rr)) (fsPath (textToBytes pathText))
+
+def checkCoexistTarget : Text -> Text -> Text -> Script Int := fun (flag srcPath outPath : Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/langc" (cons b"build" (cons (textToBytes srcPath) (cons (textToBytes flag) (cons (textToBytes outPath) nil))))) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL circuit coexist ({flag}): build {e}") (fun (_ : Unit) => scriptPure Int 1)) (fun (p : Prod Nat (Prod Bytes Bytes)) => boolIf (isCleanBuild (first p) (bytesLen (first (second p))) (bytesLen (second (second p)))) (scriptBind (Result Text Text) Int (hashFileSha256 outPath) (fun (hr : Result Text Text) => resultCase Text Text (Script Int) (fun (he : Text) => scriptBind Unit Int (outLine "FAIL circuit coexist ({flag}): {he}") (fun (_ : Unit) => scriptPure Int 1)) (fun (h : Text) => boolIf (isBuiltOutput h) (scriptPure Int 0) (scriptBind Unit Int (outLine "FAIL circuit coexist ({flag}): empty output") (fun (_ : Unit) => scriptPure Int 1))) hr)) (scriptBind Unit Int (outLine "FAIL circuit coexist ({flag}): build exit {intToText (natToInt (first p))} stdout '{firstLine (bytesToTextLossy (first (second p)))}' stderr '{firstLine (bytesToTextLossy (second (second p)))}'") (fun (_ : Unit) => scriptPure Int 1))) r)
+
+def checkCoexistAll : Text -> Script Int := fun (tmpText : Text) => scriptBind (Result Text (Prod Nat (Prod Bytes Bytes))) Int (runCmd (cons b"build/langc" (cons b"check" (cons b"test/circuit-coexist.lang" nil))) (durationOf 30000000000) 8192 8192) (fun (r : Result Text (Prod Nat (Prod Bytes Bytes))) => resultCase Text (Prod Nat (Prod Bytes Bytes)) (Script Int) (fun (e : Text) => scriptBind Unit Int (outLine "FAIL circuit coexist: check {e}") (fun (_ : Unit) => scriptBind Unit Int (outLine (coexistSummaryLine 4)) (fun (_ : Unit) => scriptPure Int 4))) (fun (p : Prod Nat (Prod Bytes Bytes)) => boolIf (intEq (natToInt (first p)) 0) (scriptBind Int Int (checkCoexistTarget "--evm" "test/circuit-coexist.lang" "{tmpText}/coexist.evm") (fun (fEvm : Int) => scriptBind Int Int (checkCoexistTarget "--wasm" "test/circuit-coexist.lang" "{tmpText}/coexist.wasm") (fun (fWasm : Int) => scriptBind Int Int (checkCoexistTarget "--esm" "test/circuit-coexist.lang" "{tmpText}/coexist.mjs") (fun (fEsm : Int) => scriptBind Int Int (checkSmokeBuild "--plonkish" "circuit coexist (--plonkish)" "test/circuit-coexist.lang" "{tmpText}/coexist.json" "ok: 1 circuits, 1 witnesses") (fun (fPl : Int) => scriptBind Unit Int (outLine (coexistSummaryLine (intAdd fEvm (intAdd fWasm (intAdd fEsm fPl))))) (fun (_ : Unit) => scriptPure Int (intAdd fEvm (intAdd fWasm (intAdd fEsm fPl))))))))) (scriptBind Unit Int (outLine "FAIL circuit coexist: check exit {intToText (natToInt (first p))} stderr '{firstLine (bytesToTextLossy (second (second p)))}'") (fun (_ : Unit) => scriptBind Unit Int (outLine (coexistSummaryLine 4)) (fun (_ : Unit) => scriptPure Int 4)))) r)
+
+def checkBytePins4 : Text -> Script Int := fun (tmpText : Text) => scriptBind Int Int (checkBytePinOne "--plonkish" "bn254.json" "examples/circuit-bn254.lang" "{tmpText}/bn254.json" "{tmpText}/bn254-repeat.json" bn254PinHash) (fun (m1 : Int) => scriptBind Int Int (checkBytePinOne "--plonkish" "grid-bn254.json" "test/circuit-grid/grid-bn254.lang" "{tmpText}/grid-bn254.json" "{tmpText}/grid-bn254-repeat.json" gridBn254PinHash) (fun (m2 : Int) => scriptBind Int Int (checkBytePinOne "--air" "goldilocks.json" "examples/circuit-goldilocks.lang" "{tmpText}/goldilocks.json" "{tmpText}/goldilocks-repeat.json" goldilocksPinHash) (fun (m3 : Int) => scriptBind Int Int (checkBytePinOne "--air" "grid-goldilocks.json" "test/circuit-grid/grid-goldilocks.lang" "{tmpText}/grid-goldilocks.json" "{tmpText}/grid-goldilocks-repeat.json" gridGoldilocksPinHash) (fun (m4 : Int) => scriptBind Unit Int (outLine (bytesPinSummaryLine (intAdd m1 (intAdd m2 (intAdd m3 m4))))) (fun (_ : Unit) => scriptPure Int (intAdd m1 (intAdd m2 (intAdd m3 m4))))))))
+
+def checkBn254All : Text -> Script Int := fun (tmpText : Text) => scriptBind Int Int (checkPlonkishFixture "--plonkish" "examples/circuit-bn254.lang" "examples/circuit-bn254.lang" "{tmpText}/bn254.json" "ok: 6 circuits, 6 witnesses") (fun (fBn : Int) => scriptBind Int Int (checkPlonkishFixture "--air" "examples/circuit-goldilocks.lang" "examples/circuit-goldilocks.lang" "{tmpText}/goldilocks.json" "ok: 6 circuits, 6 witnesses") (fun (fAir : Int) => scriptBind Unit Int (outLine (lowerSummaryLine fBn fAir)) (fun (_ : Unit) => scriptBind Unit Int (outLine (plonkishSummaryLine fBn)) (fun (_ : Unit) => scriptBind Unit Int (outLine (airSummaryLine fAir)) (fun (_ : Unit) => scriptBind Int Int (checkPlonkishFixture "--plonkish" "test/circuit-grid/grid-bn254.lang" "test/circuit-grid/grid-bn254.lang" "{tmpText}/grid-bn254.json" "ok: 16 circuits, 16 witnesses") (fun (fGridBn : Int) => scriptBind Int Int (checkPlonkishFixture "--air" "test/circuit-grid/grid-goldilocks.lang" "test/circuit-grid/grid-goldilocks.lang" "{tmpText}/grid-goldilocks.json" "ok: 16 circuits, 16 witnesses") (fun (fGridGl : Int) => scriptBind Unit Int (outLine (gridSummaryLine (intAdd fGridBn fGridGl))) (fun (_ : Unit) => scriptBind Int Int (checkPlonkishFixture "--plonkish" "test/circuit-pub/pub-bn254.lang" "test/circuit-pub/pub-bn254.lang" "{tmpText}/pub-bn254.json" "ok: 2 circuits, 2 witnesses") (fun (fPubBn : Int) => scriptBind Int Int (checkPlonkishFixture "--air" "test/circuit-pub/pub-goldilocks.lang" "test/circuit-pub/pub-goldilocks.lang" "{tmpText}/pub-goldilocks.json" "ok: 2 circuits, 2 witnesses") (fun (fPubGl : Int) => scriptBind Int Int (boolIf (intEq fPubGl 0) (checkPubAirShape "{tmpText}/pub-goldilocks.json") (scriptPure Int 0)) (fun (fPubShape : Int) => scriptBind Unit Int (outLine (pubSummaryLine (intAdd fPubBn (intAdd fPubGl fPubShape)))) (fun (_ : Unit) => scriptBind Int Int (checkCoexistAll tmpText) (fun (fCoex : Int) => scriptBind Int Int (checkBytePins4 tmpText) (fun (fPins : Int) => scriptPure Int (intAdd fBn (intAdd fAir (intAdd fGridBn (intAdd fGridGl (intAdd fPubBn (intAdd fPubGl (intAdd fPubShape (intAdd fCoex fPins))))))))))))))))))))))
+
+def finishGate : Int -> Script ExitCode := fun (totalFails : Int) => scriptBind Unit ExitCode (outLine "circuit gate: {intToText totalFails} failures") (fun (_ : Unit) => scriptPure ExitCode (boolIf (intEq totalFails 0) (exitCodeOf 0) (exitCodeOf 1)))
+
+def runRefusals : Int -> Text -> Script ExitCode := fun (fCir : Int) (tmpText : Text) => scriptBind Int ExitCode (checkRefusal "plonkish no out" (cons b"build" (cons b"test/sum-call.lang" (cons b"--plonkish" nil))) "langc: USAGE: -: --plonkish needs an output path" nil) (fun (f1 : Int) => scriptBind Int ExitCode (checkRefusal "air no out" (cons b"build" (cons b"test/sum-call.lang" (cons b"--air" nil))) "langc: USAGE: -: --air needs an output path" nil) (fun (f2 : Int) => scriptBind Int ExitCode (checkRefusal "plonkish and air" (cons b"build" (cons b"test/sum-call.lang" (cons b"--plonkish" (cons (textToBytes "{tmpText}/r3-a.json") (cons b"--air" (cons (textToBytes "{tmpText}/r3-b.json") nil)))))) "langc: USAGE: -: build takes one target flag; '--air' is a second one" (cons "{tmpText}/r3-a.json" (cons "{tmpText}/r3-b.json" nil))) (fun (f3 : Int) => scriptBind Int ExitCode (checkRefusal "plonkish and runtime" (cons b"build" (cons b"test/sum-call.lang" (cons b"--plonkish" (cons (textToBytes "{tmpText}/r4-a.json") (cons b"--runtime" nil))))) "langc: USAGE: -: --runtime is only for EVM code (--evm, -o, or no target flag)" (cons "{tmpText}/r4-a.json" nil)) (fun (f4 : Int) => scriptBind Int ExitCode (checkRefusal "air and evm" (cons b"build" (cons b"test/sum-call.lang" (cons b"--air" (cons (textToBytes "{tmpText}/r5-a.json") (cons b"--evm" (cons (textToBytes "{tmpText}/r5-b.evm") nil)))))) "langc: USAGE: -: build takes one target flag; '--evm' is a second one" (cons "{tmpText}/r5-a.json" (cons "{tmpText}/r5-b.evm" nil))) (fun (f5 : Int) => scriptBind Int ExitCode (checkCircuitBadDir tmpText) (fun (fBad : Int) => scriptBind Int ExitCode (checkCircuitSmoke tmpText) (fun (fSmoke : Int) => scriptBind Int ExitCode (checkBn254All tmpText) (fun (fU10 : Int) => finishGate (intAdd fCir (intAdd f1 (intAdd f2 (intAdd f3 (intAdd f4 (intAdd f5 (intAdd fBad (intAdd fSmoke fU10))))))))))))))))
+
+def runWithTemp : Int -> FsPath -> Script ExitCode := fun (fCir : Int) (tmpDir : FsPath) => option (scriptBind Unit ExitCode (outLine "FAIL circuit gate: non-utf8 tempdir path") (fun (_ : Unit) => scriptBind Unit ExitCode (outLine "circuit gate: {intToText (intAdd fCir 1)} failures") (fun (_ : Unit) => scriptPure ExitCode (exitCodeOf 1)))) (runRefusals fCir) (bytesToText (fsPathBytes tmpDir))
+
+def main : Entry := entryOf 8388608 4 (scriptBind Int ExitCode checkCirtool (fun (fCir : Int) => scriptBind Int ExitCode checkSatAll (fun (fSat : Int) => scriptBind (Result FsErr FsPath) ExitCode fsTempdir (fun (rt : Result FsErr FsPath) => resultCase FsErr FsPath (Script ExitCode) (fun (_ : FsErr) => scriptBind Unit ExitCode (outLine "FAIL circuit gate: fsTempdir failed") (fun (_ : Unit) => scriptBind Unit ExitCode (outLine "circuit gate: {intToText (intAdd (intAdd fCir fSat) 1)} failures") (fun (_ : Unit) => scriptPure ExitCode (exitCodeOf 1)))) (runWithTemp (intAdd fCir fSat)) rt)))) onInt
